@@ -92,7 +92,8 @@ enum FinderStorage {
     guard Enrollment.validID(id) else {
       throw CocoaError(.fileReadCorruptFile)
     }
-    return root.appendingPathComponent("Servers").appendingPathComponent(id)
+    return root.appendingPathComponent("Servers", isDirectory: true)
+      .appendingPathComponent(id, isDirectory: true)
   }
 
   struct Server: Codable, Equatable {
