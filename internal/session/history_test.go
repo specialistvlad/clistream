@@ -57,3 +57,28 @@ func TestAlternateScreenSurvivesHistoryTruncation(t *testing.T) {
 		t.Fatal("lost the alternate-screen flag when the entry sequence scrolled out")
 	}
 }
+
+func TestPTYReplayUsesGridAtEvictionBoundary(t *testing.T) {
+	h := newTerminalHistory()
+	h.grid = wire.PTYGrid{Cols: 80, Rows: 24, Revision: 1, Mode: wire.PTYFixed}
+	initial := h.grid
+	h.anchor = &initial
+	h.Write([]byte("old grid"))
+	h.publishGrid(12, 120, 37)
+	h.Write(bytes.Repeat([]byte("a"), historyBytes))
+	h.publishGrid(0, 65, 20)
+	h.Write([]byte("new grid"))
+	h.finish(19)
+	var observed []wire.Message
+	err := h.streamEvents(t.Context(), true, 12, func(m wire.Message) error {
+		if m.Op != "data" {
+			observed = append(observed, m)
+		}
+		return nil
+	})
+	if err != nil || len(observed) != 4 || observed[0].Grid.Cols != 120 ||
+		observed[1].Grid.Cols != 65 || observed[2].Op != "live" ||
+		observed[2].Grid.Mode != wire.PTYFixed || observed[3].Code != 19 {
+		t.Fatalf("unexpected geometry replay %#v: %v", observed, err)
+	}
+}

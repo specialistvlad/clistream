@@ -44,12 +44,21 @@ The broker removes a connection's registrations on disconnect. It publishes chan
 
 ## Channel operations
 
-- **stdin** accepts data, resize(Cols, Rows) or eof. Each request receives an acknowledgment. Closing the attachment leaves shared stdin open. Explicit eof closes a pipe for all participants.
-- **stdout, stderr, pty** stream data followed by exit(Code). The receiver acknowledges exit. PTY output combines both process descriptors. Each new subscriber replays up to the last MiB or 4096 chunks of its channel. A subscriber overtaken by the history buffer must reattach. Concurrent input is ordered by arrival at the process. The last resize sets shared terminal dimensions.
+- **stdin** accepts pipe data or eof. Each request receives an acknowledgment. Closing the attachment leaves shared input open. Explicit eof closes the pipe for all participants.
+- **stdout, stderr** stream pipe data followed by exit(Code). The receiver acknowledges exit. Each new subscriber replays up to the last MiB or 4096 records. A subscriber overtaken by the history buffer must reattach.
+- **pty-attach, pty-preview** carry a stable-grid PTY over a bidirectional QUIC stream. The broker and supervisor advertise `stable-pty-grid-v1`. The client sends that capability on the open and requires it in the acknowledgement. An incapable broker or supervisor requires an upgrade. A stable supervisor rejects legacy `pty` and `stdin` opens for its PTY runs.
 - **port/name** exchanges data records. The supervisor chooses the endpoint from local launch flags. TCP uses stream FIN for half-close. Each UDP record carries one complete datagram over reliable QUIC streams.
 - **fs/list** streams entry metadata followed by end. **fs/get** streams data followed by end. **fs/put** accepts data followed by explicit end, then replies ok after publishing the file. FIN alone aborts an incomplete upload. A destination must be new. All three use paths relative to the session's shared folder. A supervisor launched with `--files=FALSE` rejects the channel open with `file sharing is disabled`. The supervisor determines that folder locally. A client sends `.` to list its contents in either startup mode. [Session folder selection](requirements.md#session-folder-selection)
 
 An error on one logical stream can end that operation independently. Disconnecting a client detaches its streams. A supervisor connection owns its registration. Broker restart removes live registrations. Both supervisor modes use capped exponential backoff. A one-shot supervisor receives a fresh session ID for its surviving child. A managed supervisor first publishes its stopped registration before launching its initial child. On reconnect it republishes the same supervisor ID and the surviving run ID, or the stopped revision if the child has exited. Refresh the client list and attach again.
+
+### Stable PTY grid
+
+The supervisor starts the PTY with its launch grid, or 80 columns by 24 rows if it has no usable launch size. A managed replacement starts Fixed at the previous PTY grid. The broker translates the legacy presence of launch dimensions into a mode hint when forwarding lifecycle actions to a capable supervisor.
+
+The first `grid` event supplies the dimensions at the oldest retained output. Replay contains historical `grid` and `data` records in order. `live` gives the dimensions, revision and sizing mode at the end of that replay. Later `grid` events carry `Cols`, `Rows`, `Revision` and the receiving view’s `Mode` inside `Grid`. Modes are `fixed`, `following-this-view` and `following-another-view`. The 1 MiB and 4096-record replay limits apply to the terminal journal. `exit` is acknowledged with `ack`.
+
+An interactive attachment sends `data`, `set-grid`, `follow-grid`, `update-grid` or `keep-grid` with a nonzero `Request` number. Grid requests carry the expected grid `Revision` and, except for `keep-grid`, the proposed dimensions. Supported dimensions are 2–512 columns and 1–256 rows. `reply` echoes the request number and optionally contains an error and the view’s current grid. `set-grid` applies one resize and leaves the result Fixed. `follow-grid` applies a size and gives that attachment automatic sizing authority. Only that attachment may send `update-grid`. `keep-grid` and loss of the controller retain the current dimensions in Fixed mode. Successful dimension changes apply at the PTY and enter the journal before later terminal bytes. Ownership-only changes publish a new revision without an extra resize.
 
 ## Broker activity events
 

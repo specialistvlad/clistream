@@ -75,8 +75,8 @@ func (d *dashboardUI) View() tea.View {
 			title += " │ Attached to " + target
 		}
 		view.MouseMode = tea.MouseModeAllMotion
-		v := d.attachment.term
-		terminalview.Draw(&s, v, &view)
+		v := d.attachment
+		v.projection.Draw(&s, v.term, &view)
 		leave := "Home"
 		if d.target.Revision == 0 {
 			leave = "Disconnect"
@@ -84,6 +84,14 @@ func (d *dashboardUI) View() tea.View {
 		keys = "Ctrl-G " + leave + "   Ctrl-[ Previous   Ctrl-] Next"
 		if ansi.StringWidth(keys) > w {
 			keys = "^G " + leave + "   ^[ Prev   ^] Next"
+		}
+		if v.mode == "pty" {
+			title += " │ " + v.projection.Status()
+			keys = "Alt-F8 View   " + keys
+			if v.projection.Menu {
+				keys = v.projection.MenuHelp(!v.requestPending)
+				view.Cursor = nil
+			}
 		}
 		if d.notice != "" {
 			title += " │ " + d.notice

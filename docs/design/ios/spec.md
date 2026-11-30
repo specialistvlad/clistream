@@ -44,9 +44,11 @@ The iPad and Duo inner sidebar uses the same sections and rows at 44 pt with 17 
 |---|---|---|---|
 | Back | 44 pt glass circle, `chevron.left` | Sidebar navigation | Glass circle at the top leading edge |
 | Title | Inline, centered: program name in Headline, `HOST — SERVER` in Caption 1 | Leading: program name 17 Bold, and a Footnote subtitle carrying host and status: `build-mac · Connected · 2 ms · PTY 132 × 38` | Leading, beside the back button |
-| Toolbar | Glass capsule: **Ports** (`network`, opens a sheet) and **Session** (`ellipsis`, opens the menu) | Capsules: Restart, Stop and Edit Arguments… (`pencil`); Show in Files and Ports (`sidebar.right`, toggles the inspector); More (`ellipsis`) | Stacked circles: Ports, Session, Show Keyboard |
+| Toolbar | Glass capsule: **Ports** (`network`, opens a sheet), **Terminal View** (`viewfinder`, live PTY), and **Session** (`ellipsis`, opens the menu) | Capsules: Restart, Stop and Edit Arguments… (`pencil`); Show in Files, Terminal View and Ports (`sidebar.right`, toggles the inspector); More (`ellipsis`) | Stacked circles: Ports, Terminal View, Session, Show Keyboard |
 | Terminal | SF Mono 12, 14 pt horizontal inset | SF Mono 13, 24 pt inset | SF Mono 12 |
-| Status line | 8 pt dot, `Connected · 2 ms`, trailing `PTY` in Footnote | In the title's subtitle, set with `.navigationSubtitle`. While reconnecting it reads `build-mac · Reconnecting…`. The terminal runs to the bottom edge. | Same as iPhone Pro |
+| Status line | 8 pt dot, `Connected · 2 ms`, shared PTY dimensions and sizing mode in Footnote | In the title's subtitle, set with `.navigationSubtitle`. While reconnecting it reads `build-mac · Reconnecting…`. The terminal runs to the bottom edge. | Same as iPhone Pro |
+
+**Terminal View** offers Fit, Zoom In, Zoom Out, Center View, and Pan for this view. A separate Shared Terminal Size section shows the grid and offers Use This View’s Size, Follow This View, and Keep Current Size. Fit scales both axes together. A zoomed view keeps its scale and viewing anchor during shared resizes. Typing and tapping do not change sizing mode.
 
 ### Keyboard and key bar
 

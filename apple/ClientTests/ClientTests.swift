@@ -296,15 +296,46 @@ final class ClientTests: XCTestCase {
     let delegate = TerminalDelegate(model)
     view.terminalDelegate = delegate
     model.install(view)
+    try await waitUntil { model.gridLive }
+    let initial = try XCTUnwrap(model.grid)
     delegate.sizeChanged(source: view, newCols: 117, newRows: 0)
     delegate.sizeChanged(source: view, newCols: 0, newRows: 39)
     delegate.sizeChanged(source: view, newCols: 117, newRows: 39)
+    XCTAssertEqual(model.grid, initial)
+    model.terminalLayout(
+      view: CGSize(width: 1170, height: 780), window: CGSize(width: 1180, height: 800),
+      cell: CGSize(width: 10, height: 20), allowsAutomaticSizing: true)
+    model.changeGrid(.set)
+    XCTAssertTrue(model.gridPending)
+    model.changeGrid(.set)
+    try await waitUntil { model.grid?.Cols == 117 && model.grid?.Rows == 39 && !model.gridPending }
+    XCTAssertNil(model.gridError)
+    XCTAssertEqual(view.columns, 117)
+    XCTAssertEqual(view.rows, 39)
     delegate.send(source: view, data: Array("measure\n".utf8)[...])
     try await waitUntil { model.status == "Process exited with status 23" }
     let screen = String(decoding: view.getTerminal().getBufferAsData(), as: UTF8.self)
     XCTAssertTrue(screen.contains("39 117"), screen)
     XCTAssertTrue(screen.contains("measure"), screen)
     XCTAssertFalse(screen.contains("\u{1B}[32m"), screen)
+  }
+
+  func testTerminalFitAndZoomOnSharedGridChange() {
+    var presentation = TerminalViewport()
+    let large = CGSize(width: 1200, height: 800)
+    let small = CGSize(width: 800, height: 480)
+    let phone = CGSize(width: 400, height: 700)
+    XCTAssertEqual(presentation.frame(for: large, in: phone).size.width, 400)
+    XCTAssertEqual(presentation.frame(for: small, in: phone).size.height, 240)
+    presentation.magnify(3, around: CGPoint(x: 200, y: 350), canvas: large, viewport: phone)
+    presentation.pan(CGSize(width: 200, height: 0), canvas: large, viewport: phone)
+    let zoomed = presentation.frame(for: large, in: phone)
+    let resized = presentation.frame(for: small, in: phone)
+    XCTAssertEqual(zoomed.width / large.width, resized.width / small.width)
+    XCTAssertEqual(resized.minX, -400)
+    presentation.fit()
+    XCTAssertTrue(presentation.fitting)
+    XCTAssertEqual(presentation.frame(for: small, in: phone).width, 400)
   }
 
   @MainActor

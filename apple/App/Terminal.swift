@@ -5,6 +5,38 @@ extension TerminalView: TerminalRenderer {
   func receive(_ bytes: Data) { feed(byteArray: Array(bytes)[...]) }
   var columns: Int { getTerminal().cols }
   var rows: Int { getTerminal().rows }
+  var gridCellSize: CGSize {
+    var size = getOptimalFrameSize().size
+    #if os(macOS)
+      if subviews.contains(where: { $0 is NSScroller && !$0.isHidden }) {
+        size.width -= NSScroller.scrollerWidth(for: .regular, scrollerStyle: scrollerStyle)
+      }
+    #endif
+    return CGSize(width: size.width / CGFloat(max(1, columns)), height: size.height / CGFloat(max(1, rows)))
+  }
+
+  func applyGrid(_ grid: TerminalGrid) {
+    let terminal = getTerminal()
+    if terminal.cols != grid.Cols || terminal.rows != grid.Rows {
+      terminal.resize(cols: grid.Cols, rows: grid.Rows)
+    }
+    let optimal = getOptimalFrameSize().size
+    let exact = CGSize(width: optimal.width.nextUp, height: optimal.height.nextUp)
+    if frame.size != exact {
+      #if os(macOS)
+        setFrameSize(exact)
+      #else
+        frame.size = exact
+      #endif
+    }
+    #if os(macOS)
+      superview?.superview?.needsLayout = true
+      needsDisplay = true
+    #else
+      superview?.superview?.setNeedsLayout()
+      setNeedsDisplay()
+    #endif
+  }
 }
 
 final class TerminalDelegate: NSObject, TerminalViewDelegate {
@@ -23,16 +55,7 @@ final class TerminalDelegate: NSObject, TerminalViewDelegate {
       connection.send(.bytes(bytes))
     }
   }
-  func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
-    // During rotation UIKit can temporarily allocate less than one text row.
-    // The PTY keeps its last usable size until the layout has a complete cell.
-    let valid = 1...Int(UInt16.max)
-    guard valid.contains(newCols), valid.contains(newRows) else { return }
-    MainActor.assumeIsolated {
-      guard connection.selected?.Mode == "pty" else { return }
-      connection.send(.resize(columns: newCols, rows: newRows))
-    }
-  }
+  func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {}
   func setTerminalTitle(source: TerminalView, title: String) {}
   func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
   func scrolled(source: TerminalView, position: Double) {}
@@ -106,11 +129,61 @@ private func visibleText(in view: TerminalView) -> String {
     override func accessibilityValue() -> Any? { visibleText(in: self) }
   }
 
-  struct LiveTerminal: NSViewRepresentable {
+  final class TerminalHost: NSView {
+    let terminal: TerminalView
     let connection: Connection
+    let canvas = NSView()
+    var allowsAutomaticSizing = true
+    override var isFlipped: Bool { true }
+
+    init(terminal: TerminalView, connection: Connection) {
+      self.terminal = terminal
+      self.connection = connection
+      super.init(frame: .zero)
+      wantsLayer = true
+      layer?.masksToBounds = true
+      addSubview(canvas)
+      canvas.addSubview(terminal)
+      if connection.selected?.Mode == "pty" {
+        addGestureRecognizer(NSMagnificationGestureRecognizer(target: self, action: #selector(pinch(_:))))
+      }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+      super.layout()
+      guard connection.selected?.Mode == "pty" else {
+        canvas.frame = bounds
+        canvas.bounds = bounds
+        terminal.frame = bounds
+        return
+      }
+      let size = terminal.frame.size
+      guard size.width > 0, size.height > 0 else { return }
+      canvas.frame = connection.viewport.frame(for: size, in: bounds.size)
+      canvas.bounds = CGRect(origin: .zero, size: size)
+      let view = bounds.size
+      let window = window?.contentLayoutRect.size ?? .zero
+      let cell = terminal.gridCellSize
+      let allowed = allowsAutomaticSizing
+      DispatchQueue.main.async { [weak self] in
+        self?.connection.terminalLayout(view: view, window: window, cell: cell, allowsAutomaticSizing: allowed)
+      }
+    }
+
+    @objc private func pinch(_ recognizer: NSMagnificationGestureRecognizer) {
+      connection.zoomTerminal(1 + recognizer.magnification, around: recognizer.location(in: self))
+      recognizer.magnification = 0
+    }
+  }
+
+  struct LiveTerminal: NSViewRepresentable {
+    @ObservedObject var connection: Connection
     var suppressCursor = false
+    var allowsAutomaticSizing = true
     func makeCoordinator() -> TerminalDelegate { TerminalDelegate(connection) }
-    func makeNSView(context: Context) -> TerminalView {
+    func makeNSView(context: Context) -> TerminalHost {
       let view = connection.terminal ?? AccessibleTerminal(
         frame: .zero, font: .monospacedSystemFont(ofSize: 12.5, weight: .regular))
       if connection.terminal == nil { view.getTerminal().setCursorStyle(.steadyBlock) }
@@ -119,16 +192,20 @@ private func visibleText(in view: TerminalView) -> String {
       view.setAccessibilityRole(.textArea)
       view.setAccessibilityLabel("Terminal")
       view.setAccessibilityIdentifier("session-terminal")
+      let host = TerminalHost(terminal: view, connection: connection)
+      host.allowsAutomaticSizing = allowsAutomaticSizing
       connection.install(view)
       if let terminal = view as? AccessibleTerminal {
         terminal.focusOnMount = !connection.readOnly
         terminal.focusIfMounted()
       }
-      return view
+      return host
     }
-    func updateNSView(_ view: TerminalView, context: Context) {
+    func updateNSView(_ host: TerminalHost, context: Context) {
+      host.allowsAutomaticSizing = allowsAutomaticSizing
+      host.needsLayout = true
       // The Metal renderer reads the emulator's cursor state during a redraw.
-      if suppressCursor { view.getTerminal().hideCursor() }
+      if suppressCursor { host.terminal.getTerminal().hideCursor() }
     }
   }
 #else
@@ -172,6 +249,15 @@ private func visibleText(in view: TerminalView) -> String {
     }
 
     private func applyTextSize() {
+      if let connection = (terminalDelegate as? TerminalDelegate)?.connection,
+        connection.selected?.Mode == "pty" {
+        let base = UIFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        if font != base {
+          font = base
+          if let grid = connection.grid { applyGrid(grid) }
+        }
+        return
+      }
       let base = UIFont.monospacedSystemFont(ofSize: traitCollection.horizontalSizeClass == .regular ? 13 : 12, weight: .regular)
       let scaled = UIFontMetrics(forTextStyle: .body).scaledFont(for: base, compatibleWith: traitCollection)
       if font != scaled { font = scaled }
@@ -213,10 +299,74 @@ private func visibleText(in view: TerminalView) -> String {
     }
   }
 
-  struct LiveTerminal: UIViewRepresentable {
+  final class TerminalHost: UIView {
+    let terminal: TerminalView
     let connection: Connection
+    let canvas = UIView()
+    var allowsAutomaticSizing = true
+    var layoutVariant = 0
+
+    init(terminal: TerminalView, connection: Connection) {
+      self.terminal = terminal
+      self.connection = connection
+      super.init(frame: .zero)
+      clipsToBounds = true
+      addSubview(canvas)
+      canvas.addSubview(terminal)
+      if connection.selected?.Mode == "pty" {
+        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:))))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+        pan.minimumNumberOfTouches = 2
+        pan.maximumNumberOfTouches = 2
+        addGestureRecognizer(pan)
+      }
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard connection.selected?.Mode == "pty" else {
+        canvas.transform = .identity
+        canvas.frame = bounds
+        terminal.frame = bounds
+        return
+      }
+      let size = terminal.frame.size
+      guard size.width > 0, size.height > 0 else { return }
+      let frame = connection.viewport.frame(for: size, in: bounds.size)
+      canvas.bounds = CGRect(origin: .zero, size: size)
+      canvas.center = CGPoint(x: frame.midX, y: frame.midY)
+      canvas.transform = CGAffineTransform(scaleX: frame.width / size.width, y: frame.height / size.height)
+      let view = bounds.size
+      let window = window?.bounds.size ?? .zero
+      let cell = terminal.gridCellSize
+      let allowed = allowsAutomaticSizing
+      let variant = layoutVariant
+      DispatchQueue.main.async { [weak self] in
+        self?.connection.terminalLayout(
+          view: view, window: window, cell: cell, allowsAutomaticSizing: allowed, variant: variant)
+      }
+    }
+
+    @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
+      connection.zoomTerminal(recognizer.scale, around: recognizer.location(in: self))
+      recognizer.scale = 1
+    }
+
+    @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
+      let delta = recognizer.translation(in: self)
+      connection.panTerminal(CGSize(width: -delta.x, height: -delta.y))
+      recognizer.setTranslation(.zero, in: self)
+    }
+  }
+
+  struct LiveTerminal: UIViewRepresentable {
+    @ObservedObject var connection: Connection
+    var allowsAutomaticSizing = true
+    var layoutVariant = 0
     func makeCoordinator() -> TerminalDelegate { TerminalDelegate(connection) }
-    func makeUIView(context: Context) -> TerminalView {
+    func makeUIView(context: Context) -> TerminalHost {
       let view = connection.terminal ?? TouchTerminal(frame: .zero)
       if connection.terminal == nil {
         // A steady initial caret also respects Reduce Motion. A child can
@@ -227,10 +377,17 @@ private func visibleText(in view: TerminalView) -> String {
       view.terminalDelegate = context.coordinator
       view.accessibilityLabel = "Terminal"
       view.accessibilityIdentifier = "session-terminal"
+      let host = TerminalHost(terminal: view, connection: connection)
+      host.allowsAutomaticSizing = allowsAutomaticSizing
+      host.layoutVariant = layoutVariant
       connection.install(view)
-      return view
+      return host
     }
-    func updateUIView(_ view: TerminalView, context: Context) {}
+    func updateUIView(_ host: TerminalHost, context: Context) {
+      host.allowsAutomaticSizing = allowsAutomaticSizing
+      host.layoutVariant = layoutVariant
+      host.setNeedsLayout()
+    }
   }
 #endif
 

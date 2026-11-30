@@ -22,6 +22,8 @@ A paired supervisor waits for broker registration before launching its first chi
 
 Plain `clistreams PROGRAM` runs with a readable stderr feed and empty stdout, including under a service manager. The feed shows registration, connection and retry status, child starts and exits, remote lifecycle requests, terminal channel boundaries, file operations and forwards. Pressing Ctrl-G in the client closes that viewer’s terminal channels. The supervisor reports each channel as closed and the program continues running. Keep using the client for child input and output. Local stdin may close without ending the child. Use `--interactive` before the program name to opt scripts into child streams or a terminal into the framed local view.
 
+Deploy the daemon, supervisors, and viewers with stable PTY support together. A viewer or host without `stable-pty-grid-v1` reports the component that needs updating when opening a live PTY. Pipe sessions continue to use the existing channels. A managed PTY restart keeps the supervisor’s last grid and starts in Fixed mode.
+
 Each supervisor process writes UTC JSON lines to `logs/supervisor-<instance-id>.log` under its account identity directory. The feed shows the location at startup. The interactive view shows it while waiting to start. The same journal follows replacements and broker reconnects. Each file has mode 0600 and rotates at 10 MiB with five backups per instance. Journals from previous supervisor processes remain in the directory. A journal failure appears locally and supervision continues.
 
 ## Server activity logs

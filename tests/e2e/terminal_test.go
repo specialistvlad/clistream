@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -16,6 +17,8 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/vt"
+	transport "github.com/specialistvlad/clistream/internal/client"
+	"github.com/specialistvlad/clistream/internal/wire"
 	"golang.org/x/term"
 )
 
@@ -28,6 +31,9 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	changes := make(chan os.Signal, 32)
+	signal.Notify(changes, syscall.SIGWINCH)
+	winches := 0
 	fmt.Print("\x1b[?1049h" + strings.Repeat("fast output\r\n", 400) + "\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006hVIEWPORT")
 	var b [1]byte
 	for {
@@ -35,6 +41,12 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		switch b[0] {
+		case '?':
+			for len(changes) > 0 {
+				<-changes
+				winches++
+			}
+			fmt.Printf("\r\nWINCH=%d\r\n", winches)
 		case '!':
 			cols, rows, err := term.GetSize(0)
 			if err != nil {
@@ -48,6 +60,134 @@ func TestMain(m *testing.M) {
 			fmt.Printf("[%02x]", b[0])
 		}
 	}
+}
+
+func TestSharedPTYGrid(t *testing.T) {
+	f := setup(t)
+	p := f.managed(append([]string{"--io-mode=pty", "--"}, probe(t)...)...)
+	id := p.sessionID()
+	connect := func(account string) *transport.Attachment {
+		t.Helper()
+		conn, err := transport.Connect(filepath.Join(f.config(account), "device"))
+		check(t, err)
+		t.Cleanup(func() { conn.CloseWithError(0, "test finished") })
+		a, err := transport.Attach(conn, id)
+		check(t, err)
+		t.Cleanup(a.Close)
+		_, _, err = wire.Open(conn, wire.Message{Op: "open", ID: id, Channel: "pty"})
+		if err == nil || !strings.Contains(err.Error(), "update the client") {
+			t.Fatalf("legacy PTY channel returned %v", err)
+		}
+		return a
+	}
+	events := func(a *transport.Attachment) <-chan wire.Message {
+		output := make(chan wire.Message, 128)
+		go func() {
+			defer close(output)
+			a.ReceiveEvents(func(m wire.Message) error {
+				select {
+				case output <- m:
+					return nil
+				case <-t.Context().Done():
+					return t.Context().Err()
+				}
+			})
+		}()
+		return output
+	}
+	nextGrid := func(out <-chan wire.Message, op string) wire.PTYGrid {
+		t.Helper()
+		timeout := time.After(5 * time.Second)
+		for {
+			select {
+			case m, ok := <-out:
+				if !ok {
+					t.Fatal("PTY stream closed before grid delivery")
+				}
+				if m.Op == op {
+					return *m.Grid
+				}
+			case <-timeout:
+				t.Fatalf("timed out waiting for %s", op)
+			}
+		}
+	}
+	measure := func(a *transport.Attachment, out <-chan wire.Message, key, want string) {
+		t.Helper()
+		check(t, a.Send(wire.Message{Op: "data", Data: []byte(key)}))
+		timeout := time.After(5 * time.Second)
+		var seen strings.Builder
+		for {
+			select {
+			case m, ok := <-out:
+				if !ok {
+					t.Fatal("PTY stream closed before measurement")
+				}
+				seen.Write(m.Data)
+				if strings.Contains(seen.String(), want+"\r\n") {
+					return
+				}
+			case <-timeout:
+				t.Fatalf("expected %s, got %q", want, seen.String())
+			}
+		}
+	}
+	a, b := connect("a"), connect("b")
+	aEvents, bEvents := events(a), events(b)
+	first := nextGrid(aEvents, "live")
+	equal(t, nextGrid(bEvents, "live"), first)
+	equal(t, first, wire.PTYGrid{Cols: 80, Rows: 24, Revision: 1, Mode: wire.PTYFixed})
+	measure(a, bEvents, "?", "WINCH=0")
+
+	check(t, a.Send(wire.Message{Op: "follow-grid", Cols: 112, Rows: 30, Revision: first.Revision}))
+	local := nextGrid(aEvents, "grid")
+	remote := nextGrid(bEvents, "grid")
+	equal(t, local, wire.PTYGrid{Cols: 112, Rows: 30, Revision: 2, Mode: wire.PTYLocal})
+	equal(t, remote, wire.PTYGrid{Cols: 112, Rows: 30, Revision: 2, Mode: wire.PTYRemote})
+	for _, rev := range []uint64{first.Revision, remote.Revision} {
+		if err := b.Send(wire.Message{Op: "update-grid", Cols: 79, Rows: 20, Revision: rev}); err == nil {
+			t.Fatal("non-controller or stale resize was accepted")
+		}
+	}
+	check(t, a.Send(wire.Message{Op: "update-grid", Cols: 112, Rows: 30, Revision: local.Revision}))
+	measure(b, aEvents, "!", "SIZE=112,30")
+	measure(b, aEvents, "?", "WINCH=1")
+	check(t, b.Send(wire.Message{Op: "set-grid", Cols: 63, Rows: 19, Revision: remote.Revision}))
+	fixed := nextGrid(aEvents, "grid")
+	equal(t, nextGrid(bEvents, "grid"), fixed)
+	equal(t, fixed, wire.PTYGrid{Cols: 63, Rows: 19, Revision: 3, Mode: wire.PTYFixed})
+	late := events(connect("b"))
+	equal(t, nextGrid(late, "grid"), first)
+	equal(t, nextGrid(late, "grid").Revision, local.Revision)
+	equal(t, nextGrid(late, "grid"), fixed)
+	equal(t, nextGrid(late, "live"), fixed)
+	check(t, b.Send(wire.Message{Op: "follow-grid", Cols: fixed.Cols, Rows: fixed.Rows, Revision: fixed.Revision}))
+	equal(t, nextGrid(aEvents, "grid").Mode, wire.PTYRemote)
+	b.Close()
+	detached := nextGrid(aEvents, "grid")
+	equal(t, detached, wire.PTYGrid{Cols: 63, Rows: 19, Revision: 5, Mode: wire.PTYFixed})
+	measure(a, aEvents, "?", "WINCH=2")
+	conn, err := transport.Connect(filepath.Join(f.config("a"), "device"))
+	check(t, err)
+	defer conn.CloseWithError(0, "test finished")
+	rows, err := transport.Supervisors(conn, true, true, true)
+	check(t, err)
+	equal(t, len(rows), 1)
+	_, err = wire.Request(conn, wire.Message{
+		Op: "restart", ID: rows[0].ID, Run: id, Revision: rows[0].Revision, Cols: 109, Rows: 43,
+	})
+	check(t, err)
+	runs := f.sessions("a")
+	equal(t, len(runs), 1)
+	if runs[0].ID == id {
+		t.Fatal("restart did not replace the PTY")
+	}
+	id = runs[0].ID
+	restarted := connect("a")
+	newEvents := events(restarted)
+	equal(t, nextGrid(newEvents, "live"), wire.PTYGrid{Cols: 63, Rows: 19, Revision: 1, Mode: wire.PTYFixed})
+	measure(restarted, newEvents, "!", "SIZE=63,19")
+	p.stop()
 }
 
 func probe(t *testing.T) []string {
@@ -76,9 +216,13 @@ func TestFramedTerminal(t *testing.T) {
 	ui.send("\r")
 	ui.see("VIEWPORT")
 	ui.send(probeKeys)
-	ui.see("SIZE=100,22")
+	ui.see("SIZE=80,24")
 	ui.resize(73, 18)
 	time.Sleep(200 * time.Millisecond)
+	ui.send("\x1b[19;3~")
+	ui.see("S Use View Size")
+	ui.send("s")
+	ui.see("73 × 16")
 	ui.send("!")
 	ui.see("SIZE=73,16")
 	ui.send("\x07")

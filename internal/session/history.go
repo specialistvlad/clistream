@@ -3,9 +3,9 @@ package session
 import (
 	"context"
 	"errors"
-	"github.com/charmbracelet/x/ansi"
 	"sync"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/specialistvlad/clistream/internal/wire"
 )
 
@@ -14,7 +14,11 @@ const historyBytes = 1024 * 1024
 type history struct {
 	mu        sync.Mutex
 	next      chan struct{}
-	chunks    [][]byte
+	chunks    []wire.Message
+	anchor    *wire.PTYGrid
+	grid      wire.PTYGrid
+	owner     uint64
+	viewers   uint64
 	start     int64
 	size      int
 	parser    *ansi.Parser
@@ -50,18 +54,26 @@ func (h *history) Write(p []byte) (int, error) {
 	}
 	for left := p; len(left) > 0; {
 		n := min(len(left), 32768)
-		h.chunks = append(h.chunks, append([]byte(nil), left[:n]...))
-		h.size += n
+		h.append(wire.Message{Op: "data", Data: append([]byte(nil), left[:n]...)})
 		left = left[n:]
-	}
-	for h.size > historyBytes || len(h.chunks) > 4096 {
-		h.size -= len(h.chunks[0])
-		h.chunks[0] = nil
-		h.chunks = h.chunks[1:]
-		h.start++
 	}
 	h.wake()
 	return len(p), nil
+}
+
+func (h *history) append(record wire.Message) {
+	h.chunks = append(h.chunks, record)
+	h.size += len(record.Data)
+	for h.size > historyBytes || len(h.chunks) > 4096 {
+		dropped := h.chunks[0]
+		h.size -= len(dropped.Data)
+		if dropped.Grid != nil {
+			h.anchor = dropped.Grid
+		}
+		h.chunks[0] = wire.Message{}
+		h.chunks = h.chunks[1:]
+		h.start++
+	}
 }
 func (h *history) finish(code int) {
 	h.mu.Lock()
@@ -71,9 +83,22 @@ func (h *history) finish(code int) {
 	h.wake()
 }
 func (h *history) stream(ctx context.Context, send func(wire.Message) error) error {
+	return h.streamEvents(ctx, false, 0, send)
+}
+
+func (h *history) streamEvents(ctx context.Context, geometry bool, viewer uint64, send func(wire.Message) error) error {
 	h.mu.Lock()
 	pos := h.start
+	endOfReplay := h.start + int64(len(h.chunks))
+	anchor := h.anchor
+	initial := h.presentation(viewer)
 	h.mu.Unlock()
+	replaying := geometry
+	if geometry {
+		if err := send(wire.Message{Op: "grid", Grid: anchor}); err != nil {
+			return err
+		}
+	}
 	for {
 		h.mu.Lock()
 		i := pos - h.start
@@ -81,11 +106,29 @@ func (h *history) stream(ctx context.Context, send func(wire.Message) error) err
 			h.mu.Unlock()
 			return errors.New("output exceeded replay buffer; reattach")
 		}
-		if i < int64(len(h.chunks)) {
-			b := h.chunks[i]
+		if replaying && pos == endOfReplay {
 			h.mu.Unlock()
-			if e := send(wire.Message{Op: "data", Data: b}); e != nil {
-				return e
+			if err := send(wire.Message{Op: "live", Grid: &initial}); err != nil {
+				return err
+			}
+			replaying = false
+			continue
+		}
+		if i < int64(len(h.chunks)) {
+			record := h.chunks[i]
+			if geometry && record.Grid != nil && !replaying {
+				g := *record.Grid
+				if record.Request == viewer && viewer != 0 {
+					g.Mode = wire.PTYLocal
+				}
+				record.Grid = &g
+			}
+			record.Request = 0
+			h.mu.Unlock()
+			if geometry || record.Op == "data" {
+				if err := send(record); err != nil {
+					return err
+				}
 			}
 			pos++
 			continue

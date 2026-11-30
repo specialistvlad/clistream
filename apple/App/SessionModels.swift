@@ -26,6 +26,8 @@ struct SupervisorInfo: Decodable {
 }
 
 struct Reply: Decodable {
+  var Grid: TerminalGrid?
+  var Live: Bool?
   var Line: String?
   var Supervisors: [SupervisorInfo]?
   var Command: [Data]?

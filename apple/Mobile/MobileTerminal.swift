@@ -36,7 +36,6 @@ struct MobileTerminal: View {
   @State private var filesPath = ""
   @State private var keyboard = false
   @State private var sample: String?
-  @State private var grid = ""
   private var busy: Bool { workspace.sessionWork[row.id] != nil || connection.attachmentProgress != nil }
   private var item: SessionInfo { connection.selected ?? row.item }
   private var target: WorkspaceSession { WorkspaceSession(server: row.server, item: item) }
@@ -57,7 +56,7 @@ struct MobileTerminal: View {
     return [item.Host, status, online ? mode : nil].compactMap { $0 }.joined(separator: " · ")
   }
   private var mode: String {
-    item.Mode == "pty" ? (regular && !grid.isEmpty ? "PTY " + grid : "PTY") : "Pipe"
+    item.Mode == "pty" ? (connection.grid.map { "PTY " + $0.label } ?? "PTY") : "Pipe"
   }
 
   var body: some View {
@@ -71,15 +70,18 @@ struct MobileTerminal: View {
           }
         }
       if let message = workspace.sessionWork[row.id] ?? connection.attachmentProgress
-        ?? (connection.eofPending ? "Sending EOF…" : nil) {
+        ?? (connection.gridPending ? "Updating shared terminal…" : connection.eofPending ? "Sending EOF…" : nil) {
         ActionProgress(message).padding(8)
+      }
+      if let error = connection.gridError {
+        Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
       }
       if !regular {
         HStack {
           Circle().fill(online ? Color.green : .secondary).frame(width: 8, height: 8)
           Text(status).accessibilityIdentifier("desktop-session-status")
           Spacer()
-          Text(mode)
+          Text(mode).accessibilityIdentifier("terminal-grid-status")
         }.font(.footnote).padding(.horizontal).padding(.vertical, 5)
       }
     }
@@ -87,6 +89,7 @@ struct MobileTerminal: View {
       if outer {
         VStack {
           portsButton
+          if item.running && item.Mode == "pty" { TerminalViewMenu(connection: connection) }
           sessionMenu
           if !keyboard { showKeyboard }
           Spacer()
@@ -103,6 +106,7 @@ struct MobileTerminal: View {
           ToolbarSpacer(.fixed, placement: .topBarTrailing)
           ToolbarItemGroup(placement: .topBarTrailing) {
             if item.workspace == true && !revoked { filesButton }
+            if item.running && item.Mode == "pty" { TerminalViewMenu(connection: connection) }
             portsButton
           }
           ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -110,6 +114,7 @@ struct MobileTerminal: View {
         } else {
           ToolbarItemGroup(placement: .topBarTrailing) {
             portsButton
+            if item.running && item.Mode == "pty" { TerminalViewMenu(connection: connection) }
             sessionMenu
           }
         }
@@ -136,7 +141,6 @@ struct MobileTerminal: View {
         if connection.attached { await connection.measureLatency() }
         sample = (connection.attached ? connection.latency : workspace.samples[row.server.id]).map(
           MobileServers.latency)
-        if let renderer = connection.renderer { grid = "\(renderer.columns) × \(renderer.rows)" }
         try? await Task.sleep(for: .seconds(2))
       }
     }
@@ -144,7 +148,10 @@ struct MobileTerminal: View {
   @ViewBuilder private var terminalContent: some View {
     if let current = connection.selected {
       if current.running {
-        LiveTerminal(connection: connection).id(connection.renderID)
+        LiveTerminal(
+          connection: connection, allowsAutomaticSizing: !keyboard && !ports,
+          layoutVariant: (closedHinge ? 1 : 0) + (regular ? 2 : 0)
+        ).id(connection.renderID)
           .padding(.horizontal, regular ? 24 : 14)
       } else {
         ScrollView {

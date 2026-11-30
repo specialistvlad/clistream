@@ -18,7 +18,9 @@ import (
 	"github.com/specialistvlad/clistream/internal/client"
 	"github.com/specialistvlad/clistream/internal/files"
 	"github.com/specialistvlad/clistream/internal/session"
+	"github.com/specialistvlad/clistream/internal/terminalstream"
 	"github.com/specialistvlad/clistream/internal/terminalview"
+	"github.com/specialistvlad/clistream/internal/wire"
 	"golang.org/x/term"
 )
 
@@ -30,6 +32,8 @@ type childDisplay struct {
 	name, mode string
 	ready      chan struct{}
 	process    *session.Process
+	view       *session.TerminalView
+	cancel     context.CancelFunc
 }
 type attachOnly struct{}
 type childStarted struct{}
@@ -37,6 +41,7 @@ type childStopped struct{ label string }
 type childOutput struct {
 	child *childDisplay
 	data  []byte
+	event wire.Message
 }
 type console struct {
 	journal               *activity.Log
@@ -55,7 +60,7 @@ func (w consoleWriter) Write(data []byte) (int, error) {
 	if w.child.mode == "pipe" {
 		b = bytes.ReplaceAll(b, []byte("\n"), []byte("\r\n"))
 	}
-	w.c.program.Send(childOutput{w.child, b})
+	w.c.program.Send(childOutput{child: w.child, data: b})
 	return len(data), nil
 }
 
@@ -109,6 +114,9 @@ func (c *console) start(runID, path string, args []string, mode string, ports ma
 		output.Rows = uint16(size)
 		child = &childDisplay{name: name, mode: mode, ready: make(chan struct{})}
 		output.Stdout = consoleWriter{c, child}
+		if mode == "pty" {
+			output.Stdout = io.Discard
+		}
 		if term.IsTerminal(int(os.Stderr.Fd())) {
 			output.Stderr = output.Stdout
 		}
@@ -127,9 +135,23 @@ func (c *console) start(runID, path string, args []string, mode string, ports ma
 	c.record(activity.Event{Name: event, Session: runID})
 	if child != nil {
 		child.process = p
+		var ctx context.Context
+		if err == nil && mode == "pty" {
+			ctx, child.cancel = context.WithCancel(context.Background())
+			child.view = p.OpenTerminalView()
+		}
 		close(child.ready)
 		if err == nil {
 			c.program.Send(childStarted{})
+			if child.view != nil {
+				go func() {
+					defer child.view.Close()
+					_ = child.view.Receive(ctx, func(event wire.Message) error {
+						c.program.Send(childOutput{child: child, data: event.Data, event: event})
+						return ctx.Err()
+					})
+				}()
+			}
 		} else {
 			c.stopped("Launch failed")
 		}
@@ -149,12 +171,23 @@ type supervisorModel struct {
 	running                     bool
 	emulator                    *vt.Emulator
 	inputDone                   chan struct{}
+	projection                  terminalview.Viewport
+	geometry                    terminalstream.Geometry
+	gridError                   string
 }
 type clockTick struct{}
 
-func tick() tea.Cmd                      { return tea.Tick(time.Second, func(time.Time) tea.Msg { return clockTick{} }) }
+func tick() tea.Cmd {
+	return tea.Tick(100*time.Millisecond, func(time.Time) tea.Msg { return clockTick{} })
+}
 func (m *supervisorModel) Init() tea.Cmd { return tick() }
 func (m *supervisorModel) close() {
+	if m.child != nil {
+		<-m.child.ready
+		if m.child.cancel != nil {
+			m.child.cancel()
+		}
+	}
 	if m.emulator != nil {
 		m.emulator.InputPipe().(io.Closer).Close()
 		<-m.inputDone
@@ -165,16 +198,28 @@ func (m *supervisorModel) close() {
 func (m *supervisorModel) resize() {
 	cols, rows := max(1, m.width), max(1, m.height-2)
 	m.console.dimensions.Store(uint32(cols)<<16 | uint32(rows))
-	if m.emulator != nil {
+	if m.emulator != nil && m.child.mode == "pipe" {
 		m.emulator.Resize(cols, rows)
 	}
-	if m.running && m.child.mode == "pty" {
-		m.child.process.Resize(uint16(cols), uint16(rows))
+	m.projection.LayoutChanged()
+}
+
+func (m *supervisorModel) requestGrid(request wire.Message) {
+	if request.Op == "" {
+		return
+	}
+	_, err := m.child.view.SetGrid(request)
+	m.gridError = ""
+	if err != nil {
+		m.gridError = err.Error()
 	}
 }
 func (m *supervisorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch ev := msg.(type) {
 	case clockTick:
+		if m.running && m.local && m.child.view != nil {
+			m.requestGrid(m.projection.Settled(time.Now(), m.width, max(1, m.height-2)))
+		}
 		return m, tick()
 	case tea.WindowSizeMsg:
 		if ev.Width <= 0 || ev.Height <= 0 {
@@ -193,6 +238,9 @@ func (m *supervisorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case *childDisplay:
 		m.close()
 		m.child = ev
+		m.projection = terminalview.Viewport{}
+		m.geometry = terminalstream.Geometry{}
+		m.gridError = ""
 		m.name = ev.name
 		m.state = "Starting"
 		m.running = false
@@ -219,9 +267,19 @@ func (m *supervisorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.state = ev.label
 	case childOutput:
 		if ev.child == m.child {
+			m.projection.Apply(m.emulator, ev.event)
+			if m.child.mode == "pty" {
+				ev.data = m.geometry.Filter(ev.data)
+			}
 			m.emulator.Write(ev.data)
 		}
 	case tea.KeyPressMsg:
+		if m.running && m.child.view != nil {
+			if request, handled := m.projection.Key(ev.String(), m.width, max(1, m.height-2), m.local); handled {
+				m.requestGrid(request)
+				break
+			}
+		}
 		if !m.running || !m.local {
 			if ev.String() == "ctrl+c" {
 				m.cancel()
@@ -236,7 +294,7 @@ func (m *supervisorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.emulator.SendKey(uv.KeyPressEvent(ev))
 		}
 	case tea.PasteMsg:
-		if m.running && m.local {
+		if m.running && m.local && !m.projection.Menu {
 			m.emulator.Paste(ev.Content)
 		}
 	case tea.MouseClickMsg:
@@ -252,14 +310,14 @@ func (m *supervisorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 func (m *supervisorModel) mouse(e uv.MouseEvent) {
 	if m.running && m.local {
-		terminalview.Mouse(m.emulator, e)
+		m.projection.Mouse(m.emulator, e, m.width, max(0, m.height-2))
 	}
 }
 func (m *supervisorModel) View() tea.View {
 	s := uv.NewScreenBuffer(max(1, m.width), max(1, m.height))
 	v := tea.View{AltScreen: true}
 	if m.emulator != nil {
-		terminalview.Draw(&s, m.emulator, &v)
+		m.projection.Draw(&s, m.emulator, &v)
 	}
 	if m.running && m.local {
 		v.MouseMode = tea.MouseModeAllMotion
@@ -273,6 +331,17 @@ func (m *supervisorModel) View() tea.View {
 	status := m.state + " · " + conn
 	if m.singleRun {
 		status += " · Attach only"
+	}
+	if m.running && m.child != nil && m.child.view != nil {
+		status += " · " + m.projection.Status()
+		status += "   Alt-F8 View"
+		if m.projection.Menu {
+			status = m.projection.MenuHelp(m.local)
+			v.Cursor = nil
+		}
+		if m.gridError != "" {
+			status = m.gridError
+		}
 	}
 	if !m.running {
 		status += "   Ctrl-C Exit"

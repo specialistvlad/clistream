@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,8 +45,14 @@ func Start(path string, args []string, mode string, ports map[string]string, roo
 	p := &Process{observe: observe, managed: managed, Root: root, Cmd: exec.Command(path, args...), ports: ports, out: map[string]*history{}}
 	if mode == "pty" {
 		h := newTerminalHistory()
+		h.grid = wire.PTYGrid{Cols: output.Cols, Rows: output.Rows, Revision: 1, Mode: wire.PTYFixed}
+		if !h.grid.Valid() {
+			h.grid.Cols, h.grid.Rows = 80, 24
+		}
+		initial := h.grid
+		h.anchor = &initial
 		p.out["pty"] = h
-		t, e := pty.StartWithSize(p.Cmd, &pty.Winsize{Rows: output.Rows, Cols: output.Cols})
+		t, e := pty.StartWithSize(p.Cmd, &pty.Winsize{Rows: initial.Rows, Cols: initial.Cols})
 		if e != nil {
 			return nil, e
 		}
@@ -86,12 +93,6 @@ func (p *Process) EndInput() error {
 		return errors.New("pipe mode required")
 	}
 	return p.in.Close()
-}
-func (p *Process) Resize(cols, rows uint16) error {
-	if p.terminal == nil || cols == 0 || rows == 0 {
-		return errors.New("invalid PTY size")
-	}
-	return pty.Setsize(p.terminal, &pty.Winsize{Cols: cols, Rows: rows})
 }
 func (p *Process) Wait() int {
 	p.Cmd.Wait()
@@ -171,6 +172,8 @@ func (p *Process) Handle(s *quic.Stream, m wire.Message) (e error) {
 		op := "unknown"
 		terminal := false
 		switch m.Channel {
+		case wire.PTYAttach, wire.PTYPreview:
+			op, terminal = "pty", true
 		case "stdin", "stdout", "stderr", "pty":
 			op = m.Channel
 			terminal = true
@@ -198,6 +201,15 @@ func (p *Process) Handle(s *quic.Stream, m wire.Message) (e error) {
 			}
 			p.observe(op, outcome)
 		}()
+	}
+	if m.Channel == wire.PTYAttach || m.Channel == wire.PTYPreview {
+		if p.terminal == nil || !slices.Contains(m.Capabilities, wire.StablePTYGrid) {
+			return errors.New("stable PTY attachment required")
+		}
+		return p.handleTerminal(s, m.Channel == wire.PTYAttach)
+	}
+	if p.terminal != nil && (m.Channel == "pty" || m.Channel == "stdin") {
+		return errors.New("update the client to attach to this PTY")
 	}
 	if strings.HasPrefix(m.Channel, "fs/") {
 		if p.Root == nil {
@@ -260,8 +272,6 @@ func (p *Process) Handle(s *quic.Stream, m wire.Message) (e error) {
 		switch m.Op {
 		case "data":
 			e = p.Input(m.Data)
-		case "resize":
-			e = p.Resize(m.Cols, m.Rows)
 		case "eof":
 			e = p.EndInput()
 		default:

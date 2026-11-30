@@ -11,6 +11,8 @@ The design target for the CLIStream app on iPhone Pro, iPad and iPhone Duo under
 
 ## Using this reference
 
+The canvas boards show the November 24 handoff. The Terminal section of the spec also documents the later shared-grid and local zoom controls.
+
 1. Build each element with the system component that [spec.md](spec.md) names, so the system draws glass, navigation, lists, sheets and the keyboard.
 2. Use [tokens.json](tokens.json) to check the rendered app. Hardcode only the values marked `appDrawn`.
 3. Compare the hosted UI suite's iPhone, iPad and Duo screenshots with the Screens table in [spec.md](spec.md). The system rendering on iOS 27 is the final reference when it differs from a value here.

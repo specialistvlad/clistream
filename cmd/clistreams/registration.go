@@ -41,9 +41,12 @@ func (r registration) connect(ctx context.Context) (*quic.Conn, error) {
 	}
 	info := r.info
 	msg := wire.Message{Op: "register", Info: &info}
+	if slices.Contains(caps, wire.StablePTYGrid) {
+		msg.Capabilities = append(msg.Capabilities, wire.StablePTYGrid)
+	}
 	if slices.Contains(caps, wire.Workspace) {
 		if r.workspace {
-			msg.Capabilities = []string{wire.Workspace}
+			msg.Capabilities = append(msg.Capabilities, wire.Workspace)
 		}
 	} else {
 		info.PortAddresses = nil

@@ -66,7 +66,7 @@ func retry(ctx context.Context, c *console, delay time.Duration, attempt dialFun
 }
 
 func publishState(c *quic.Conn, state wire.Supervisor, workspaceProtocol bool) error {
-	advertised := []string{wire.EditCommand, wire.RunResult}
+	advertised := []string{wire.EditCommand, wire.RunResult, wire.StablePTYGrid}
 	if workspaceProtocol {
 		if state.Workspace {
 			advertised = append(advertised, wire.Workspace)

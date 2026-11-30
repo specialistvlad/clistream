@@ -81,6 +81,16 @@ func interactionRoutes(mux *http.ServeMux, path, root string, link []byte) error
 		// Expose only the count of ETX bytes received by this fixture child.
 		fmt.Fprint(w, bytes.Count(data, []byte{3}))
 	})
+	mux.HandleFunc(path+"POINTER-CELL", func(w http.ResponseWriter, _ *http.Request) {
+		data, _ := os.ReadFile(filepath.Join(root, "keys"))
+		matches := pointerPress.FindAll(data, -1)
+		if len(matches) == 0 {
+			http.Error(w, "pointer press unavailable", http.StatusNotFound)
+			return
+		}
+		match := matches[len(matches)-1]
+		fmt.Fprint(w, strings.ReplaceAll(string(match[len("\x1b[<0;"):len(match)-1]), ";", " "))
+	})
 	// The PTY child records actual bytes. Report counts only for known key sequences.
 	keys := map[string]string{"Up Arrow": "\x1b[A", "Down Arrow": "\x1b[B", "Right Arrow": "\x1b[C", "Left Arrow": "\x1b[D",
 		"Escape": "\x1b", "Control-C": "\x03", "Tab": "\t", "tilde": "~", "pipe": "|", "slash": "/", "dash": "-",

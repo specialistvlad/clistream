@@ -37,15 +37,12 @@ enum SessionAction: String {
 
 enum TerminalInput {
   case bytes(Data)
-  case resize(columns: Int, rows: Int)
   case eof
 
   func fields(handle: String) -> [String: Any] {
     switch self {
     case .bytes(let bytes):
       return ["Op": "input", "Handle": handle, "Data": bytes.base64EncodedString()]
-    case .resize(let columns, let rows):
-      return ["Op": "resize", "Handle": handle, "Cols": columns, "Rows": rows]
     case .eof: return ["Op": "eof", "Handle": handle]
     }
   }

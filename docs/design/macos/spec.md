@@ -78,6 +78,7 @@ Toolbar items are 36 pt glass circles or capsules drawn by the system. Prefer sy
 |---|---|---|
 | Trailing group | Capsule: **Restart** (`arrow.counterclockwise`), **Stop** (`stop`) and **Edit Arguments…** (`pencil`) | Running managed run |
 | Trailing group | **Send EOF** (`text.append`) in the same capsule | Pipe run |
+| Trailing group | **Terminal View** (`viewfinder`) | Live PTY |
 | Trailing | **Start**, tinted accent with `play.fill`, the window's one prominent action, followed by an **Edit Arguments…** circle (`pencil`) | Stopped run |
 | Trailing | `Attach only`, plain tertiary text | One-shot run |
 | Trailing | **Reconnect** circle (`arrow.clockwise`) | Server revoked or attachment lost |
@@ -94,6 +95,8 @@ Restart stops the run and starts it again with the same arguments. Start launche
 | Running | Live terminal with a block cursor. |
 | Stopped | Retained output of the last run. A bottom strip shows `stop`, `Exited with status N · showing the last run’s output` and a small **Start** button. |
 | Revoked | The last output stays visible without a cursor. A bottom strip shows `exclamationmark.triangle.fill` in the warning color, `This device’s access to SERVER was revoked. Pair again with a fresh invitation.` and **Pair Again…**. The status bar reads `Disconnected`. |
+
+**Terminal View** appears in the toolbar and View menu. It groups local Fit, zoom, and pan apart from Use This View’s Size, Follow This View, and Keep Current Size. The status bar shows the shared dimensions and sizing mode. Only a view explicitly set to Follow changes shared dimensions on a settled window resize.
 
 ## Ports inspector
 

@@ -4,6 +4,12 @@
 
 The clients support live sessions, managed commands, retained results, and named port forwarding. The Mac app provides writable Finder workspaces. The owner approved writable iOS Files workspaces as part of the mobile redesign. [Native client guide](apple-client-design.md) · [Verification record](verification.md)
 
+## Stable terminal grids
+
+On Linux and macOS, the supervisor owns each run’s grid and journals changes alongside PTY output. The Go daemon negotiates the versioned attachment and preserves pipe channels. The Go CLI and supervisor console share the fixed-cell viewport, panning and Alt-F8 controls. On macOS, iPhone, iPad and Duo, the Go bridge carries the same ordered events to a shared Swift presentation model with native AppKit and UIKit hosts. Terminal View exposes local Fit and zoom, manual shared sizing, and opt-in automatic sizing for one view.
+
+Verify the Go race, end-to-end, compatibility and archive suites. Exercise real PTY dimensions, signal counts, controller handoff, late joins, and native pointer input on the hosted Apple matrix. The shared Mac, iPhone, iPad and Go run exchanges input and grid changes. The hosted Linux fixture checks native terminal controls against a Linux supervisor. Record the observed results in [verification](verification.md).
+
 ## Native action progress and duplicate-click protection
 
 Use server, session and port identities to share pending state among Mac toolbar and menu commands, mobile terminal actions and mobile swipe actions. Show operation names at the point of interaction, keep pairing and argument drafts open on failure, and clear connecting state at the attachment handshake. The native Finder and Files handoffs show lookup progress. The daemon, supervisor and Go CLI on Linux and macOS continue to use the existing protocol and lifecycle revision checks.

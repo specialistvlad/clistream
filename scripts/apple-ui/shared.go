@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -127,7 +128,7 @@ func bootSharedPhone(ctx context.Context, id string) error {
 // Run each UI runner against the same broker. The independent CLI joins via
 // its normal attach command. A unique marker from each writer is retained in
 // the child's history so simulator launch order does not affect the assertion.
-func shared(plans viewerPlans, arrivals <-chan string, abortBarriers func(), url, pipeID, pipeRun, terminalID string, command func(string, ...string) *exec.Cmd) error {
+func shared(plans viewerPlans, arrivals <-chan string, abortBarriers func(), url, pipeID, pipeRun, terminalID, terminalRun string, command func(string, ...string) *exec.Cmd) error {
 	// Includes the first native install on iPad, before other viewers launch.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	var participants sync.WaitGroup
@@ -135,7 +136,7 @@ func shared(plans viewerPlans, arrivals <-chan string, abortBarriers func(), url
 		cancel()
 		participants.Wait()
 	}()
-	results := make(chan error, 4)
+	results := make(chan error, 5)
 	participants.Go(func() { observeSharedRunner(ctx) })
 	for _, device := range []struct{ name, id string }{
 		{"pad", os.Getenv("IPAD_SIMULATOR_ID")}, {"phone", os.Getenv("IPHONE_SIMULATOR_ID")}, {"mac", ""},
@@ -169,9 +170,10 @@ func shared(plans viewerPlans, arrivals <-chan string, abortBarriers func(), url
 	}
 	sharedCheckpoint("Join the three native viewers with the CLI")
 	participants.Go(func() { results <- observeCLI(ctx, command("clistream", "attach", pipeRun)) })
+	participants.Go(func() { results <- observeSharedPTY(ctx, command("clistream", "attach", terminalRun)) })
 	var failed error
 	var grace <-chan time.Time
-	for range 4 {
+	for range 5 {
 		select {
 		case err := <-results:
 			if err != nil && failed == nil {
@@ -189,6 +191,43 @@ func shared(plans viewerPlans, arrivals <-chan string, abortBarriers func(), url
 		}
 	}
 	return failed
+}
+
+func observeSharedPTY(ctx context.Context, cli *exec.Cmd) error {
+	in, err := cli.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := cli.StdoutPipe()
+	if err != nil {
+		in.Close()
+		return err
+	}
+	cli.Stderr = os.Stderr
+	if err = cli.Start(); err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { cli.Process.Kill() })
+	defer func() { stop(); in.Close(); cli.Process.Kill(); cli.Wait() }()
+	seen := make(map[string]bool)
+	var echoed bool
+	scanner := bufio.NewScanner(out)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "Terminal ready" {
+			if _, err := in.Write([]byte("Q")); err != nil {
+				return err
+			}
+		}
+		if strings.HasPrefix(line, "grid=") {
+			seen[line] = true
+		}
+		echoed = echoed || strings.Contains(line, "[51]")
+		if len(seen) >= 3 && echoed {
+			return nil
+		}
+	}
+	return fmt.Errorf("CLI PTY ended before the input echo and three grids; observed %v: %v", seen, scanner.Err())
 }
 
 func observeSharedRunner(ctx context.Context) {

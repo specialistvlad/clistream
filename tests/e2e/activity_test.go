@@ -291,7 +291,7 @@ func TestHomeClosesTerminalChannels(t *testing.T) {
 			ui.send("\x07")
 			ui.see("Enter Attach")
 			for _, path := range []string{f.logs()[0], f.journal()} {
-				want := []string{"stdin", "pty"}
+				want := []string{"pty"}
 				if mode == "pipe" {
 					want = []string{"stdin", "stdout", "stderr"}
 				}
@@ -322,7 +322,9 @@ func TestHomeClosesTerminalChannels(t *testing.T) {
 			ui.send("q")
 			ui.expect(0)
 			p.stop()
-			contains(t, p.diagnostics.contents(), "Terminal input closed")
+			if mode == "pipe" {
+				contains(t, p.diagnostics.contents(), "Terminal input closed")
+			}
 			contains(t, p.diagnostics.contents(), "Terminal output closed")
 		})
 	}

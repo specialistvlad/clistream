@@ -801,6 +801,7 @@ final class NativeSessionTests: XCTestCase {
       ).firstMatch
       XCTAssertTrue(match.waitForExistence(timeout: 300))
     }
+    try await exerciseSharedGrid(in: app, participant: participant)
     #if os(macOS)
       let pty = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_PTY_ID"])
       _ = try await fixtureResponse("mac-stage/select-pty")
@@ -852,6 +853,81 @@ final class NativeSessionTests: XCTestCase {
             format: "identifier == %@ AND value CONTAINS %@", "session-terminal", "out:independent-phone")
         ).firstMatch.waitForExistence(timeout: 12))
     #endif
+  }
+
+  @MainActor private func chooseTerminalView(_ title: String, in app: XCUIApplication) {
+    activate(app.descendants(matching: .any)["terminal-view-menu"].firstMatch)
+    #if os(macOS)
+      activate(app.menuItems[title].firstMatch)
+    #else
+      activate(app.buttons[title].firstMatch)
+    #endif
+  }
+
+  @MainActor private func selectSharedSession(_ id: String, in app: XCUIApplication) {
+    let row = app.descendants(matching: .any)["session-" + id].firstMatch
+    #if os(iOS)
+      if !row.isHittable {
+        activate(app.buttons["Session"].firstMatch)
+        activate(app.buttons["Detach"].firstMatch)
+      }
+    #endif
+    activate(row)
+  }
+
+  @MainActor private func exerciseSharedGrid(in app: XCUIApplication, participant: String) async throws {
+    let id = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_PTY_ID"])
+    selectSharedSession(id, in: app)
+    expectOutput("Terminal ready", in: app)
+    let ready = try await fixtureResponse("grid-ready/" + participant)
+    XCTAssertEqual(ready, "ready")
+    if participant == "phone" { chooseTerminalView("Zoom In", in: app) }
+    if participant == "pad" {
+      let initial = try await fixtureResponse("GRID")
+      chooseTerminalView("Follow This View", in: app)
+      let followed = try await fixtureResponse("RESIZED")
+      XCTAssertNotEqual(initial, followed)
+    }
+    let following = try await fixtureResponse("grid-following/" + participant)
+    XCTAssertEqual(following, "ready")
+    if participant == "mac" {
+      let followed = try await fixtureResponse("GRID")
+      chooseTerminalView("Use This View’s Size", in: app)
+      let fixed = try await fixtureResponse("RESIZED")
+      XCTAssertNotEqual(followed, fixed)
+    }
+    let settled = try await fixtureResponse("grid-fixed/" + participant)
+    XCTAssertEqual(settled, "ready")
+    let fixed = try await fixtureResponse("GRID").replacingOccurrences(of: " ", with: "x")
+    if participant == "phone" { chooseTerminalView("Fit", in: app) }
+    expectOutput("grid=" + fixed, in: app)
+    expectOutput("[51]", in: app)
+    #if os(iOS)
+      let pipe = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_PIPE_ID"])
+      selectSharedSession(pipe, in: app)
+      expectOutput("out:shared-cli", in: app)
+    #endif
+  }
+
+  @MainActor func testTerminalViewControls() async throws {
+    let app = try await openPipe(terminal: true, launchArguments: ["--ui-test-slow-grid"])
+    defer { app.terminate() }
+    expectOutput("Terminal ready", in: app)
+    let initial = try await fixtureResponse("GRID")
+    chooseTerminalView("Zoom In", in: app)
+    chooseTerminalView("Zoom Out", in: app)
+    let zoomed = try await fixtureResponse("GRID")
+    XCTAssertEqual(zoomed, initial)
+    chooseTerminalView("Use This View’s Size", in: app)
+    let progress = app.descendants(matching: .any).matching(NSPredicate(
+      format: "identifier == %@ AND (label CONTAINS %@ OR value CONTAINS %@)",
+      "action-progress", "Updating shared terminal", "Updating shared terminal")
+    ).firstMatch
+    XCTAssertTrue(progress.waitForExistence(timeout: 5))
+    let resized = try await fixtureResponse("RESIZED")
+    XCTAssertNotEqual(initial, resized)
+    chooseTerminalView("Fit", in: app)
+    expectOutput("grid=" + resized.replacingOccurrences(of: " ", with: "x"), in: app)
   }
 
   @MainActor func openPipe(

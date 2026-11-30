@@ -11,6 +11,7 @@
 | Task | Where it works |
 | --- | --- |
 | Share a live terminal or a pipe-backed process with several viewers. Send input, see output, and detach independently. | All clients |
+| Keep a shared PTY at a fixed size, resize it on demand, or let one chosen view set its size automatically. | All interactive clients. Apple viewers can fit or zoom their own view. |
 | Start, stop, or restart a managed program, edit its executable and arguments, and read its retained output after exit. | All clients |
 | Forward a named TCP or UDP service to a local port on the viewing device. | All clients |
 | Pair and rename servers, see connection latency, and browse programs in a tree or list grouped by server, host, or CLI name. | Native Mac, iPhone, and iPad apps |
@@ -23,6 +24,8 @@
 The **server** handles pairing and routes traffic. A **supervisor** runs beside each program on its **host** and keeps it available when viewers leave. A server can bring together programs from several hosts. The Apple apps require macOS 27 or iOS/iPadOS 27 and follow the system appearance. Upgrade the Go client, daemon, and supervisor together. Older native builds also need an update to display current sessions. [Native client guide](docs/apple-client-design.md) · [Build and TestFlight instructions](docs/deployment.md#apple-client-and-testflight)
 
 In the native apps, type directly into either a pipe or a PTY session. **Start**, **Restart**, and **Stop** act at once, and **Edit Arguments…** lets you review the full command before replacing a run. Open **Ports** to manage that session’s forwards from a side panel or compact sheet. Use **Open** to load an enabled TCP forward in your browser.
+
+Open **Terminal View** on Apple or press **Alt-F8** in a Go terminal to control the view. Typing and tapping leave the shared grid fixed. **Use This View’s Size** applies a single shared resize. **Follow This View** makes that view the sizing controller until you choose **Keep Current Size**, change controllers, or disconnect.
 
 ## Try it with /bin/sh
 

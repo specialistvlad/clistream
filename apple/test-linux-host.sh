@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run the Apple UI against a Linux daemon and Linux child in a private container.
+# Run the Apple UI against a Linux daemon and Linux children in a private container.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${1:-iOS}" in
@@ -64,6 +64,9 @@ GITHUB_ACTIONS=true apple/acceptance-xcodebuild.sh "$platform" -quiet -project a
   -scheme "CLIStream-$platform" -destination "$destination" \
   -derivedDataPath "apple/build/$dd" CLISTREAM_APP_ID=com.vlk.clistream.acceptance \
   -parallel-testing-enabled NO -collect-test-diagnostics never -resultBundlePath "$result/native.xcresult" \
-  "-only-testing:$target/NativeSessionTests/$testCase" test
+  "-only-testing:$target/NativeSessionTests/$testCase" \
+  "-only-testing:$target/NativeSessionTests/testTerminalViewControls" test
 go run ./scripts/apple-report "$result/native.xcresult" | tee "$result/cases.json"
-jq -e --arg name "NativeSessionTests/$testCase()" 'any(.cases[]; .test == $name and .result == "Passed")' "$result/cases.json" >/dev/null
+for name in "$testCase" testTerminalViewControls; do
+  jq -e --arg name "NativeSessionTests/$name()" 'any(.cases[]; .test == $name and .result == "Passed")' "$result/cases.json" >/dev/null
+done

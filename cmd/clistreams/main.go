@@ -209,7 +209,7 @@ func run() (int, error) {
 	defer stop()
 	if localInput && !terminal {
 		if ioMode == "pty" && term.IsTerminal(int(os.Stdin.Fd())) {
-			defer termio.Setup(func(w, h uint16) { p.Resize(w, h) })()
+			defer termio.Setup()()
 		}
 		go func() {
 			if e := client.CopyInput(os.Stdin, p.Input); e != nil && ioMode == "pipe" {

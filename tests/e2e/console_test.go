@@ -116,7 +116,7 @@ func TestSupervisorConsoleAttachOnly(t *testing.T) {
 	ui.resize(73, 18)
 	time.Sleep(150 * time.Millisecond)
 	ui.send("hello\r")
-	ui.see("16 73")
+	ui.see("22 100")
 	f.server.stop()
 	ui.see("Reconnecting")
 	ui.send("\x04")
@@ -143,14 +143,14 @@ func (f *fixture) terminalInput(id string) (*process, *os.File) {
 	return f.spawn(cmd, false), master
 }
 
-func TestPtyResize(t *testing.T) {
+func TestRedirectedPTYKeepsLaunchGrid(t *testing.T) {
 	f := setup(t)
 	_, id := f.session([]string{"--io-mode=pty"}, "sh", "-c", "stty -echo; echo ready; read trigger; stty size")
 	v, master := f.terminalInput(id)
 	v.see("ready\r\n")
 	_, err := master.WriteString("go\n")
 	check(t, err)
-	v.see("43 109\r\n")
+	v.see("24 80\r\n")
 	v.expect(0)
 }
 

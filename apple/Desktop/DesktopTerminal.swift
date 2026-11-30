@@ -39,7 +39,7 @@ struct DesktopTerminal: View {
               .frame(maxWidth: .infinity, alignment: .leading)
           }
         } else if connection.selected != nil {
-          LiveTerminal(connection: connection, suppressCursor: actions.revoked)
+          LiveTerminal(connection: connection, suppressCursor: actions.revoked, allowsAutomaticSizing: !state.ports)
             .id(connection.renderID)
         } else { Color.clear }
       }
@@ -47,8 +47,11 @@ struct DesktopTerminal: View {
       .padding(.horizontal, 16).padding(.vertical, 10)
       .background(Color(nsColor: .textBackgroundColor))
       if let message = workspace.sessionWork[row.id] ?? connection.attachmentProgress
-        ?? (connection.eofPending ? "Sending EOF…" : nil) {
+        ?? (connection.gridPending ? "Updating shared terminal…" : connection.eofPending ? "Sending EOF…" : nil) {
         ActionProgress(message).padding(8)
+      }
+      if let error = connection.gridError {
+        Text(error).font(.callout).foregroundStyle(.secondary).padding(6)
       }
       if actions.revoked {
         strip(symbol: "exclamationmark.triangle.fill", warning: true,
@@ -68,7 +71,8 @@ struct DesktopTerminal: View {
           .frame(width: 8, height: 8).accessibilityHidden(true)
         DesktopConnectionStatus(workspace: workspace, server: row.server.id, online: online)
         Spacer()
-        Text((item.Mode == "pipe" ? "Pipe" : "PTY") + (item.running ? "" : " · Stopped"))
+        Text(connection.grid?.label ?? ((item.Mode == "pipe" ? "Pipe" : "PTY") + (item.running ? "" : " · Stopped")))
+          .accessibilityIdentifier("terminal-grid-status")
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 26)
     }
     .onReceive(connection.focusInput) { connection.focusTerminal() }

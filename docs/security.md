@@ -28,7 +28,7 @@ Supervisor reconnects use the saved device key and pinned broker identity. A pin
 
 The supervisor’s default local view exposes operation metadata. The private journal is written in both display modes and excludes command arguments, names of accessed files and exports, terminal data, and peer error text. The supervisor observes the broker-facing channels and does not infer remote device identity. The child continues to run with the host account’s ordinary permissions.
 
-Apple clients scope session selection and port forwarding to the selected server profile. The interactive attachment owns input, resize, EOF, and named forwards. The Go supervisor continues to authorize file operations independently of the Apple apps. Disable a supervisor’s workspace with `--files=FALSE`.
+Apple clients scope session selection and port forwarding to the selected server profile. An enrolled interactive attachment can send input and explicitly take or release sizing control of a shared PTY. The supervisor ties automatic sizing to the live attachment and checks its grid revision on each request. Detaching or revoking that attachment releases sizing control. Previews receive output and grid events. Explicit EOF applies to pipe input. Named forwards and file operations keep their existing authorization. Disable a supervisor’s workspace with `--files=FALSE`.
 
 Apple clients identify a saved server by its pinned identity. Each additional server has a private enrollment directory. Terminal input, results, lifecycle requests and forwarding use that server’s profile. Display names are local labels. On Mac, enrollment migration preserves the existing key and server pin. Removing a Mac profile forgets it on that device. The operator can revoke its key on the daemon.
 

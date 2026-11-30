@@ -37,6 +37,7 @@ func List(c *quic.Conn) ([]wire.Session, error) {
 }
 
 type Attachment struct {
+	stable  *terminalAttachment
 	input   *quic.Stream
 	mu      sync.Mutex
 	outputs map[string]*quic.Stream
@@ -65,10 +66,10 @@ func attach(c *quic.Conn, id string, interactive bool) (*Attachment, error) {
 	if mode == "" {
 		return nil, errors.New("session unavailable")
 	}
-	channels := []string{"stdout", "stderr"}
 	if mode == "pty" {
-		channels = []string{"pty"}
+		return attachTerminal(c, id, interactive)
 	}
+	channels := []string{"stdout", "stderr"}
 	a := &Attachment{outputs: map[string]*quic.Stream{}}
 	if interactive {
 		channels = append(channels, "stdin")
@@ -88,6 +89,10 @@ func attach(c *quic.Conn, id string, interactive bool) (*Attachment, error) {
 	return a, nil
 }
 func (a *Attachment) Close() {
+	if a.stable != nil {
+		a.stable.close()
+		return
+	}
 	if a.input != nil {
 		a.input.CancelRead(wire.DetachCode)
 		a.input.CancelWrite(wire.DetachCode)
@@ -98,25 +103,45 @@ func (a *Attachment) Close() {
 	}
 }
 func (a *Attachment) Send(m wire.Message) error {
-	if a.input == nil {
-		return errors.New("read-only attachment")
-	}
+	_, err := a.Request(m)
+	return err
+}
+
+func (a *Attachment) Request(m wire.Message) (wire.Message, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.stable != nil {
+		return a.stable.send(m)
+	}
+	if a.input == nil {
+		return wire.Message{}, errors.New("read-only attachment")
+	}
 	a.input.SetDeadline(time.Now().Add(10 * time.Second))
 	if e := wire.Write(a.input, m); e != nil {
-		return e
+		return wire.Message{}, e
 	}
 	r, e := wire.Read(a.input)
 	if e != nil {
-		return e
+		return r, e
 	}
 	if r.Op != "ok" {
-		return fmt.Errorf("input rejected: %s", r.Error)
+		return r, fmt.Errorf("input rejected: %s", r.Error)
 	}
-	return nil
+	return r, nil
 }
 func (a *Attachment) Receive(fn func(string, []byte) error) (int, error) {
+	return a.ReceiveEvents(func(m wire.Message) error {
+		if m.Op == "data" {
+			return fn(m.Channel, m.Data)
+		}
+		return nil
+	})
+}
+
+func (a *Attachment) ReceiveEvents(fn func(wire.Message) error) (int, error) {
+	if a.stable != nil {
+		return a.stable.receive(fn)
+	}
 	type result struct {
 		code int
 		e    error
@@ -129,7 +154,8 @@ func (a *Attachment) Receive(fn func(string, []byte) error) (int, error) {
 				if e == nil {
 					switch m.Op {
 					case "data":
-						e = fn(ch, m.Data)
+						m.Channel = ch
+						e = fn(m)
 					case "exit":
 						wire.Write(s, wire.Message{Op: "ack"})
 						s.Close()

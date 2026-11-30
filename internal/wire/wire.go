@@ -47,6 +47,25 @@ const Workspace = "workspace-v1"
 const RunResult = "run-result-v1"
 const EditCommand = "edit-command-v1"
 const ManagedSupervisors = "managed-supervisors-v1"
+const StablePTYGrid = "stable-pty-grid-v1"
+
+const (
+	PTYAttach  = "pty-attach"
+	PTYPreview = "pty-preview"
+	PTYFixed   = "fixed"
+	PTYLocal   = "following-this-view"
+	PTYRemote  = "following-another-view"
+)
+
+type PTYGrid struct {
+	Cols, Rows uint16
+	Revision   uint64
+	Mode       string
+}
+
+func (g PTYGrid) Valid() bool {
+	return g.Cols >= 2 && g.Cols <= 512 && g.Rows >= 1 && g.Rows <= 256
+}
 
 type Message struct {
 	Recursive                 bool         `json:",omitempty"`
@@ -56,6 +75,9 @@ type Message struct {
 	Supervisor                *Supervisor  `json:",omitempty"`
 	Supervisors               []Supervisor `json:",omitempty"`
 	Revision                  uint64       `json:",omitempty"`
+	Request                   uint64       `json:",omitempty"`
+	Grid                      *PTYGrid     `json:",omitempty"`
+	TerminalMode              string       `json:",omitempty"`
 	Run                       string       `json:",omitempty"`
 	Args                      []string     `json:",omitempty"`
 	Path                      string       `json:",omitempty"`

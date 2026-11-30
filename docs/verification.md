@@ -6,6 +6,12 @@ The audit maps requirements to existing checks and identifies pending coverage. 
 
 To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run workflow**, choose a device or the shared session, and run it on `main`. To repeat individual cases on a device, enter their XCTest names separated by commas, for example `NativeSessionTests/testEOFAndCompletedOutput,NativeSessionTests/testTwoServersRouteInputIndependently`. Leave the field empty for the full suite. Clear **Capture the screen gallery** to run the same interaction assertions without collecting screenshots. A push to `main` normally runs the full matrix.
 
+## Stable terminal grids · November 30, 2026
+
+The Go integration suite exercises the real PTY grid on macOS and Linux. Two viewers and a late joiner observe ordered grid changes. The coverage checks actual child dimensions, resize signal counts, an outdated request, a write from a non-controller, owner detach and a managed restart that retains the last grid. The previous-binary checks exercise pipe compatibility. Both Apple schemes compile with Xcode 27.1.
+
+The hosted Apple matrix covers terminal sizing on macOS, iPhone, iPad and Duo, a shared grid handoff with four clients, and Apple viewers connected to a Linux supervisor. Results are pending in the Test workflow.
+
 ## Native action progress and duplicate-click protection
 
 The macOS and iOS Simulator schemes compiled with Xcode 27.1 using `build-for-testing`. The hosted regression cases cover a delayed enrollment rejection, a delayed restart that clears progress when the replacement attaches, per-session exclusion, and the attachment handshake used by forwarded ports. The full hosted matrix and accessibility checks remain pending.

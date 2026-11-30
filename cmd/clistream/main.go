@@ -193,7 +193,7 @@ func run() (int, error) {
 		defer stop()
 		interactive := item.Mode == "pty" && term.IsTerminal(int(os.Stdin.Fd()))
 		if item.Mode == "pty" {
-			defer termio.Setup(func(w, h uint16) { a.Send(wire.Message{Op: "resize", Cols: w, Rows: h}) })()
+			defer termio.Setup()()
 		}
 		go func() {
 			client.CopyInput(os.Stdin, func(b []byte) error {

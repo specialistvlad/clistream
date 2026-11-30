@@ -22,6 +22,7 @@ import (
 	"github.com/specialistvlad/clistream/internal/commandline"
 	"github.com/specialistvlad/clistream/internal/forward"
 	"github.com/specialistvlad/clistream/internal/identity"
+	"github.com/specialistvlad/clistream/internal/terminalstream"
 	"github.com/specialistvlad/clistream/internal/wire"
 )
 
@@ -43,6 +44,8 @@ type response struct {
 	Line                            string            `json:",omitempty"`
 	Pin                             string            `json:",omitempty"`
 	RTTMicros                       int64             `json:",omitempty"`
+	Grid                            *wire.PTYGrid     `json:",omitempty"`
+	Live                            bool              `json:",omitempty"`
 	Supervisors                     []wire.Supervisor `json:",omitempty"`
 	Command                         [][]byte          `json:",omitempty"`
 	Run                             string            `json:",omitempty"`
@@ -70,8 +73,12 @@ func (h *handle) emit(r response) bool {
 	}
 }
 func (h *handle) run() {
-	code, e := h.attach.Receive(func(ch string, data []byte) error {
-		if !h.emit(response{Channel: ch, Data: data}) {
+	var geometry terminalstream.Geometry
+	code, e := h.attach.ReceiveEvents(func(event wire.Message) error {
+		if event.Channel == "pty" {
+			event.Data = geometry.Filter(event.Data)
+		}
+		if !h.emit(response{Channel: event.Channel, Data: event.Data, Grid: event.Grid, Live: event.Op == "live"}) {
 			return context.Canceled
 		}
 		return nil
@@ -191,6 +198,9 @@ func call(q request) (response, error) {
 	case "close":
 		if _, ok := handles.LoadAndDelete(q.Handle); ok {
 			close(h.done)
+			if h.attach != nil {
+				h.attach.Close()
+			}
 			if h.listener != nil {
 				h.listener.Close()
 			}
@@ -211,8 +221,9 @@ func call(q request) (response, error) {
 		}
 	case "input":
 		return r, h.attach.Send(wire.Message{Op: "data", Data: q.Data})
-	case "resize":
-		return r, h.attach.Send(wire.Message{Op: "resize", Cols: q.Cols, Rows: q.Rows})
+	case "set-grid", "follow-grid", "update-grid", "keep-grid":
+		reply, err := h.attach.Request(wire.Message{Op: q.Op, Cols: q.Cols, Rows: q.Rows, Revision: q.Revision})
+		return response{Grid: reply.Grid}, err
 	case "eof":
 		return r, h.attach.Send(wire.Message{Op: "eof"})
 	}

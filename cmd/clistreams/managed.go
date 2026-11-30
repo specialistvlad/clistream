@@ -99,12 +99,13 @@ func supervise(ctx context.Context, reg registration, conn *quic.Conn, state wir
 	var ended <-chan struct{}
 	var completed *session.Process
 	var completedID string
+	var lastGrid wire.PTYGrid
 	start := func(request wire.Message) {
 		if reg.autoMode {
 			state.Info.Mode = reg.info.Mode
 			if request.Op != "" {
 				state.Info.Mode = "pipe"
-				if request.Rows > 0 && request.Cols > 0 {
+				if request.TerminalMode == "pty" || (request.TerminalMode == "" && request.Rows > 0 && request.Cols > 0) {
 					state.Info.Mode = "pty"
 				}
 			}
@@ -113,7 +114,7 @@ func supervise(ctx context.Context, reg registration, conn *quic.Conn, state wir
 		state.Revision++
 		state.Exit = nil
 		runID := uniqueID()
-		p, err := reg.console.start(runID, path, args, state.Info.Mode, ports, root, true, state.Info.Name, request.Cols, request.Rows)
+		p, err := reg.console.start(runID, path, args, state.Info.Mode, ports, root, true, state.Info.Name, lastGrid.Cols, lastGrid.Rows)
 		state.Failed = err != nil
 		if err != nil {
 			if reg.console.program == nil && !reg.console.logOnly {
@@ -127,7 +128,7 @@ func supervise(ctx context.Context, reg registration, conn *quic.Conn, state wir
 		ended = r.ended
 		current.Store(p)
 		if local && reg.console.program == nil && state.Info.Mode == "pty" {
-			restore = termio.Setup(func(w, h uint16) { p.Resize(w, h) })
+			restore = termio.Setup()
 		}
 		if inputEnded.Load() {
 			p.EndInput()
@@ -144,6 +145,9 @@ func supervise(ctx context.Context, reg registration, conn *quic.Conn, state wir
 		reg.console.exit(state.Info.ID, run.code)
 		reg.console.stopped(fmt.Sprintf("Stopped · exit %d", run.code))
 		completed, completedID = run.process, state.Info.ID
+		if grid := completed.Grid(); grid.Valid() {
+			lastGrid = grid
+		}
 		state.Exit = &run.code
 		state.Revision++
 		state.Info.ID = ""

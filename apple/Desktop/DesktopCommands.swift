@@ -5,6 +5,7 @@ import SwiftUI
   let state: DesktopSelection
   let row: WorkspaceSession?
   let server: ServerProfile?
+  let connection: Connection
   let revoked: Bool
   let attached: Bool
   let busy: Bool
@@ -75,6 +76,9 @@ struct DesktopCommands: Commands {
         Text("as List").tag(true).keyboardShortcut("2")
       }.pickerStyle(.inline)
       Menu("Group By") { Picker("Group By", selection: $grouping) { groupChoices }.pickerStyle(.inline) }
+      if let context, context.row?.item.Mode == "pty", context.row?.item.running == true {
+        Menu("Terminal View") { TerminalViewChoices(connection: context.connection) }
+      }
     }
     CommandMenu("Session") {
       Button("Open in New Tab") { context?.perform(.tab) }.disabled(context?.row == nil || context?.opening == true)

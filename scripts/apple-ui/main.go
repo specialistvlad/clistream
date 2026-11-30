@@ -344,6 +344,9 @@ while IFS= read -r line; do echo "out:$line"; echo "err:$line" >&2; done
 		arrivals = rendezvous(mux, path+"ready/", aborted)
 		rendezvous(mux, path+"switch/", aborted)
 		rendezvous(mux, path+"return/", aborted)
+		rendezvous(mux, path+"grid-ready/", aborted)
+		rendezvous(mux, path+"grid-following/", aborted)
+		rendezvous(mux, path+"grid-fixed/", aborted)
 		sharedMacStages(mux, path+"mac-stage/")
 	}
 	issue := func(w http.ResponseWriter, r *http.Request) {
@@ -457,7 +460,7 @@ while IFS= read -r line; do echo "out:$line"; echo "err:$line" >&2; done
 		if err != nil {
 			return err
 		}
-		return shared(plans, arrivals, func() { close(aborted) }, url, pipe.ID, pipe.Run, terminal.ID, command)
+		return shared(plans, arrivals, func() { close(aborted) }, url, pipe.ID, pipe.Run, terminal.ID, terminal.Run, command)
 	}
 	test := exec.Command(args[0], args[1:]...)
 	test.Stdout = os.Stdout

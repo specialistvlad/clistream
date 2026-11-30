@@ -29,12 +29,14 @@ import (
 
 type entry struct {
 	workspace bool
+	stablePTY bool
 	info      wire.Session
 	conn      *quic.Conn
 }
 type managedEntry struct {
-	state wire.Supervisor
-	conn  *quic.Conn
+	state     wire.Supervisor
+	conn      *quic.Conn
+	stablePTY bool
 }
 type Server struct {
 	controllers map[string]managedEntry
@@ -499,7 +501,7 @@ func (s *Server) handle(c *quic.Conn, st *quic.Stream, ev activity.Event, m wire
 		id := randomID(12)
 		info := *m.Info
 		info.ID = id
-		s.sessions[id] = entry{info: info, conn: c, workspace: slices.Contains(m.Capabilities, wire.Workspace)}
+		s.sessions[id] = entry{info: info, conn: c, workspace: slices.Contains(m.Capabilities, wire.Workspace), stablePTY: slices.Contains(m.Capabilities, wire.StablePTYGrid)}
 		ev.Session, ev.Role = id, "supervisor"
 		return wire.Write(st, wire.Message{Op: "ok", ID: id})
 	}
@@ -534,7 +536,7 @@ func (s *Server) handle(c *quic.Conn, st *quic.Stream, ev activity.Event, m wire
 	case "capabilities":
 		ev.Name = "capabilities"
 		s.mu.Unlock()
-		return wire.Write(st, wire.Message{Op: "ok", Capabilities: []string{wire.ManagedSupervisors, wire.EditCommand, wire.RunResult, wire.Workspace}})
+		return wire.Write(st, wire.Message{Op: "ok", Capabilities: []string{wire.ManagedSupervisors, wire.EditCommand, wire.RunResult, wire.Workspace, wire.StablePTYGrid}})
 	case "publish":
 		ev.Name = "supervisor_publish"
 		ev.Role = "supervisor"
@@ -543,7 +545,7 @@ func (s *Server) handle(c *quic.Conn, st *quic.Stream, ev activity.Event, m wire
 			m.Supervisor.RunResult = slices.Contains(m.Capabilities, wire.RunResult)
 			m.Supervisor.EditableCommand = slices.Contains(m.Capabilities, wire.EditCommand)
 		}
-		err := s.publish(c, m.Supervisor)
+		err := s.publish(c, m.Supervisor, slices.Contains(m.Capabilities, wire.StablePTYGrid))
 		s.mu.Unlock()
 		if err != nil {
 			return err
@@ -620,6 +622,14 @@ func (s *Server) handle(c *quic.Conn, st *quic.Stream, ev activity.Event, m wire
 			return errors.New("stale supervisor")
 		}
 		s.mu.Unlock()
+		m.TerminalMode = ""
+		if target.stablePTY {
+			m.TerminalMode = "pipe"
+			if m.Cols > 0 && m.Rows > 0 {
+				m.TerminalMode = "pty"
+			}
+			m.Cols, m.Rows = 0, 0
+		}
 		response, e := wire.Request(target.conn, m)
 		if e != nil {
 			if response.Op == "" {
@@ -665,6 +675,12 @@ func (s *Server) handle(c *quic.Conn, st *quic.Stream, ev activity.Event, m wire
 	}
 	ev.Session = v.info.ID
 	ev.Operation = channelOperation(m.Channel, v.info.Ports)
+	if m.Op == "open" && (m.Channel == wire.PTYAttach || m.Channel == wire.PTYPreview) && !v.stablePTY {
+		return wire.Write(st, wire.Message{Op: "error", ErrorKind: "pty-upgrade", Error: "update the supervisor to attach to this PTY"})
+	}
+	if m.Op == "open" && v.stablePTY && v.info.Mode == "pty" && (m.Channel == "pty" || m.Channel == "stdin") {
+		return errors.New("update the client to attach to this PTY")
+	}
 	up, response, e := wire.Open(v.conn, m)
 	if e != nil && m.Op == "workspace" && response.Op == "error" {
 		ev.Outcome = "failed"
@@ -688,6 +704,9 @@ func (s *Server) handle(c *quic.Conn, st *quic.Stream, ev activity.Event, m wire
 	return nil
 }
 func channelOperation(channel string, ports map[string]string) string {
+	if channel == wire.PTYAttach || channel == wire.PTYPreview {
+		return "pty"
+	}
 	if wire.WorkspaceChannel(channel) {
 		return channel
 	}

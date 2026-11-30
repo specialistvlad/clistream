@@ -57,7 +57,7 @@ private struct DesktopWindow: View {
     connection.attachmentProgress != nil || row.map { workspace.sessionWork[$0.id] != nil } == true
   }
   private var actions: DesktopContext {
-    DesktopContext(state: state, row: row, server: selectedServer,
+    DesktopContext(state: state, row: row, server: selectedServer, connection: connection,
       revoked: row.map { workspace.revoked($0.server) } == true, attached: connection.attached,
       busy: busy, canSendEOF: !busy && connection.attached && !connection.eofPending && !connection.eofSent
         && row?.item.Mode == "pipe",
@@ -166,6 +166,7 @@ private struct DesktopWindow: View {
       let item = row.item
       if item.running && !actions.revoked {
         ToolbarItemGroup {
+          if item.Mode == "pty" { TerminalViewMenu(connection: connection) }
           if actions.managed {
             Button("Restart", systemImage: "arrow.counterclockwise") { actions.perform(.restart) }.disabled(busy)
             Button("Stop", systemImage: "stop") { actions.perform(.stop) }.disabled(busy)

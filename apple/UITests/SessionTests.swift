@@ -76,13 +76,40 @@ final class SessionTests: XCTestCase {
       predicate: NSPredicate(format: "value CONTAINS %@", "COPYME terminal"), object: view)
     XCTAssertEqual(XCTWaiter.wait(for: [rendered], timeout: 10), .completed)
     let cell = view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+    func terminalViewAction(_ title: String) {
+      let menu = app.descendants(matching: .any)["terminal-view-menu"].firstMatch
+      tap(menu)
+      #if os(macOS)
+        let action = app.menuItems[title].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        action.click()
+      #else
+        tap(app.buttons[title].firstMatch)
+      #endif
+    }
     #if os(macOS)
+      let firstGrid = try await fixtureResponse("GRID")
       cell.click()
       let window = app.windows.firstMatch
       let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
         .withOffset(CGVector(dx: -2, dy: -2))
       corner.click(forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: -96, dy: -48)))
-      view.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 4, dy: 4)).click()
+      let afterWindowResize = try await fixtureResponse("GRID")
+      XCTAssertEqual(afterWindowResize, firstGrid)
+      terminalViewAction("Zoom In")
+      terminalViewAction("Fit")
+      terminalViewAction("Use This View’s Size")
+      let resizedGrid = try await fixtureResponse("RESIZED")
+      XCTAssertNotEqual(resizedGrid, firstGrid)
+      terminalViewAction("Follow This View")
+      let followedGrid = try await fixtureResponse("GRID")
+      let nextCorner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+        .withOffset(CGVector(dx: -2, dy: -2))
+      nextCorner.click(forDuration: 0.1, thenDragTo: nextCorner.withOffset(CGVector(dx: 72, dy: 36)))
+      let automaticallyResized = try await fixtureResponse("RESIZED")
+      XCTAssertNotEqual(automaticallyResized, followedGrid)
+      terminalViewAction("Keep Current Size")
+      view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).click()
     #else
       try await verifyPointer { cell.tap() }
       if UIDevice.current.userInterfaceIdiom == .pad {
@@ -153,13 +180,37 @@ final class SessionTests: XCTestCase {
           return abs(size.width - portrait.width) > 1 || abs(size.height - portrait.height) > 1
         }, object: view)
       XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: 15), .completed)
+      let afterRotation = try await fixtureResponse("GRID")
+      XCTAssertEqual(firstGrid, afterRotation)
+      terminalViewAction("Zoom In")
+      terminalViewAction("Fit")
+      terminalViewAction("Use This View’s Size")
       let resizedGrid = try await fixtureResponse("RESIZED")
-      XCTAssertNotEqual(firstGrid, resizedGrid, "The child PTY kept its original grid")
+      XCTAssertNotEqual(firstGrid, resizedGrid)
       let rotated = view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
       try await verifyPointer { rotated.tap() }
+      let reportedCell = try await fixtureResponse("POINTER-CELL").split(separator: " ").compactMap { Int($0) }
+      let dimensions = resizedGrid.split(separator: " ").compactMap { Int($0) }
+      XCTAssertEqual(reportedCell.count, 2)
+      XCTAssertEqual(dimensions.count, 2)
+      if reportedCell.count == 2 && dimensions.count == 2 {
+        XCTAssertLessThanOrEqual(abs(reportedCell[0] - (dimensions[0] / 2 + 1)), 1)
+        XCTAssertLessThanOrEqual(abs(reportedCell[1] - (dimensions[1] * 4 / 10 + 1)), 1)
+      }
       if UIDevice.current.userInterfaceIdiom == .pad {
         try await verifyPointer { rotated.click() }
       }
+      if app.keyboards.firstMatch.exists { try await selectKey("Hide Keyboard", on: "inner") }
+      terminalViewAction("Follow This View")
+      let followedGrid = try await fixtureResponse("GRID")
+      if duo {
+        try await moveDuo(to: "Closed", scenario: "input", in: app)
+      } else {
+        XCUIDevice.shared.orientation = .portrait
+      }
+      let automaticallyResized = try await fixtureResponse("RESIZED")
+      XCTAssertNotEqual(automaticallyResized, followedGrid)
+      terminalViewAction("Keep Current Size")
     #endif
     #if os(macOS)
       app.typeKey("w", modifierFlags: .command)

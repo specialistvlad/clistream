@@ -215,7 +215,7 @@ type dashboardTick time.Time
 
 func (d *dashboardUI) tick() tea.Cmd {
 	delay := time.Second
-	if d.page == "connecting" {
+	if d.page == "connecting" || d.page == "attached" {
 		delay = 100 * time.Millisecond
 	}
 	return tea.Tick(delay, func(now time.Time) tea.Msg { return dashboardTick(now) })
@@ -225,6 +225,25 @@ func (d *dashboardUI) Init() tea.Cmd { return tea.Batch(d.connect(), d.tick()) }
 type viewportOutput struct {
 	source  *viewport
 	records []terminalRecord
+}
+
+type gridReply struct {
+	source *viewport
+	grid   *wire.PTYGrid
+	err    error
+}
+
+func (d *dashboardUI) requestGrid(request wire.Message) tea.Cmd {
+	v := d.attachment
+	if request.Op == "" || v == nil || v.requestPending {
+		return nil
+	}
+	v.requestPending = true
+	d.notice = "Updating shared terminal…"
+	return func() tea.Msg {
+		reply, err := v.remote.Request(request)
+		return gridReply{source: v, grid: reply.Grid, err: err}
+	}
 }
 
 func readViewport(v *viewport) tea.Cmd {
@@ -315,11 +334,28 @@ func (d *dashboardUI) update(msg tea.Msg) tea.Cmd {
 					d.disconnect(err)
 				}
 			} else {
-				d.attachment.term.Write(rec.data)
+				d.attachment.apply(rec)
+				v := d.attachment
+				if v.confirmedGrid != 0 && v.projection.Grid.Revision >= v.confirmedGrid {
+					v.confirmedGrid, v.requestPending = 0, false
+					d.notice = ""
+				}
 			}
 		}
 		if d.attachment == ev.source {
 			return readViewport(ev.source)
+		}
+	case gridReply:
+		if d.attachment == ev.source {
+			if ev.err == nil && ev.grid != nil && ev.source.projection.Grid.Revision < ev.grid.Revision {
+				ev.source.confirmedGrid = ev.grid.Revision
+				break
+			}
+			ev.source.requestPending = false
+			d.notice = ""
+			if ev.err != nil {
+				d.notice = ev.err.Error()
+			}
 		}
 	case dashboardTick:
 		now := time.Time(ev)
@@ -329,6 +365,10 @@ func (d *dashboardUI) update(msg tea.Msg) tea.Cmd {
 				d.disconnect(err)
 			}
 			d.refreshAt = now.Add(time.Second)
+		}
+		if d.attachment != nil && !d.attachment.requestPending {
+			request := d.attachment.projection.Settled(now, d.width, max(1, d.height-2))
+			return tea.Batch(d.tick(), d.requestGrid(request))
 		}
 		return d.tick()
 	case tea.WindowSizeMsg:
@@ -341,7 +381,9 @@ func (d *dashboardUI) update(msg tea.Msg) tea.Cmd {
 		}
 	case tea.PasteMsg:
 		if d.page == "attached" {
-			d.attachment.term.Paste(ev.Content)
+			if !d.attachment.projection.Menu {
+				d.attachment.term.Paste(ev.Content)
+			}
 			return nil
 		} else if d.page == "command" {
 			d.notice = ""
@@ -351,19 +393,19 @@ func (d *dashboardUI) update(msg tea.Msg) tea.Cmd {
 		}
 	case tea.MouseClickMsg:
 		if d.attachment != nil {
-			d.attachment.mouse(uv.MouseClickEvent(ev))
+			d.attachment.projection.Mouse(d.attachment.term, uv.MouseClickEvent(ev), d.width, max(0, d.height-2))
 		}
 	case tea.MouseReleaseMsg:
 		if d.attachment != nil {
-			d.attachment.mouse(uv.MouseReleaseEvent(ev))
+			d.attachment.projection.Mouse(d.attachment.term, uv.MouseReleaseEvent(ev), d.width, max(0, d.height-2))
 		}
 	case tea.MouseMotionMsg:
 		if d.attachment != nil {
-			d.attachment.mouse(uv.MouseMotionEvent(ev))
+			d.attachment.projection.Mouse(d.attachment.term, uv.MouseMotionEvent(ev), d.width, max(0, d.height-2))
 		}
 	case tea.MouseWheelMsg:
 		if d.attachment != nil {
-			d.attachment.mouse(uv.MouseWheelEvent(ev))
+			d.attachment.projection.Mouse(d.attachment.term, uv.MouseWheelEvent(ev), d.width, max(0, d.height-2))
 		}
 	case tea.KeyPressMsg:
 		key := uv.KeyPressEvent(ev)
@@ -386,6 +428,12 @@ func (d *dashboardUI) update(msg tea.Msg) tea.Cmd {
 				d.output, _ = d.output.Update(ev)
 			}
 		case "attached":
+			if d.attachment.mode == "pty" {
+				request, handled := d.attachment.projection.Key(ev.String(), d.width, max(1, d.height-2), !d.attachment.requestPending)
+				if handled {
+					return d.requestGrid(request)
+				}
+			}
 			switch {
 			case key.MatchString("ctrl+]") || ev.Code == 0x1d:
 				if d.cycle(1) {

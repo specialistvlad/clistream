@@ -9,7 +9,7 @@ import (
 
 // publish updates both registries under the broker lock so legacy listings
 // immediately reflect the same attachable run as the management dashboard.
-func (s *Server) publish(c *quic.Conn, v *wire.Supervisor) error {
+func (s *Server) publish(c *quic.Conn, v *wire.Supervisor, stablePTY bool) error {
 	if v == nil || !validID(v.ID) || v.Revision == 0 || (v.Info.Mode != "pipe" && v.Info.Mode != "pty") {
 		return errors.New("invalid supervisor")
 	}
@@ -42,9 +42,9 @@ func (s *Server) publish(c *quic.Conn, v *wire.Supervisor) error {
 		delete(s.sessions, old.state.Info.ID)
 	}
 	if run != "" {
-		s.sessions[run] = entry{info: v.Info, conn: c}
+		s.sessions[run] = entry{info: v.Info, conn: c, stablePTY: stablePTY}
 	}
-	s.controllers[v.ID] = managedEntry{*v, c}
+	s.controllers[v.ID] = managedEntry{state: *v, conn: c, stablePTY: stablePTY}
 	return nil
 }
 

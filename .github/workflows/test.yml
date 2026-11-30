@@ -208,7 +208,7 @@ jobs:
             done
           done
           exit "$missing"
-      - name: Verify the file provider against a Linux workspace
+      - name: Verify workspace and terminal controls against a Linux supervisor
         if: ${{ !cancelled() && steps.build-apple.outcome == 'success' && ((matrix.device == 'macOS' && (!inputs.cases || contains(inputs.cases, 'testFinderWorkspaceRoundTrip'))) || (matrix.device == 'iPad' && (!inputs.cases || contains(inputs.cases, 'testFilesWorkspaceRoundTrip')))) }}
         env:
           TEST_RUNNER_CLISTREAM_EXPECT_OFFLINE_SERVER: ${{ steps.native-ui.outcome == 'success' && '1' || '0' }}
