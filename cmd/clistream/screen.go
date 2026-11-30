@@ -69,13 +69,19 @@ func (d *dashboardUI) View() tea.View {
 			uv.NewStyledString(d.output.View()).Draw(&s, image.Rect(0, 2, w, h))
 		}
 	case "attached":
+		v := d.attachment
+		if v.mode == "pty" {
+			title += " │ " + v.projection.Status()
+		}
+		if d.notice != "" {
+			title += " │ " + d.notice
+		}
 		if w < 55 {
 			title += " │ " + target
 		} else {
 			title += " │ Attached to " + target
 		}
 		view.MouseMode = tea.MouseModeAllMotion
-		v := d.attachment
 		v.projection.Draw(&s, v.term, &view)
 		leave := "Home"
 		if d.target.Revision == 0 {
@@ -86,15 +92,11 @@ func (d *dashboardUI) View() tea.View {
 			keys = "^G " + leave + "   ^[ Prev   ^] Next"
 		}
 		if v.mode == "pty" {
-			title += " │ " + v.projection.Status()
 			keys = "Alt-F8 View   " + keys
 			if v.projection.Menu {
 				keys = v.projection.MenuHelp(!v.requestPending)
 				view.Cursor = nil
 			}
-		}
-		if d.notice != "" {
-			title += " │ " + d.notice
 		}
 	case "confirm":
 		verb := map[string]string{"apply": "Start with these arguments", "restart": "Restart", "stop": "Stop"}[d.action]

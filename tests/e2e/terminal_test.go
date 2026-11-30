@@ -222,7 +222,7 @@ func TestFramedTerminal(t *testing.T) {
 	ui.send("\x1b[19;3~")
 	ui.see("S Use View Size")
 	ui.send("s")
-	ui.see("73 × 16")
+	expectClientScreen(t, ui, "73 × 16")
 	ui.send("!")
 	ui.see("SIZE=73,16")
 	ui.send("\x07")

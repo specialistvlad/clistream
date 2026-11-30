@@ -45,6 +45,21 @@ func TestFrameSurvivesRemoteScreenChanges(t *testing.T) {
 	}
 }
 
+func TestPTYStatusStaysVisibleWithLongHostname(t *testing.T) {
+	remote := vt.NewEmulator(80, 24)
+	defer remote.Close()
+	v := &viewport{term: remote, mode: "pty"}
+	grid := &wire.PTYGrid{Cols: 73, Rows: 16, Revision: 2, Mode: wire.PTYFixed}
+	v.projection.Apply(remote, wire.Message{Op: "live", Grid: grid})
+	d := dashboardUI{
+		width: 73, height: 18, page: "attached", attachment: v,
+		target: wire.Supervisor{Info: wire.Session{Name: "sh", Host: strings.Repeat("runner-", 15)}},
+	}
+	if content := d.View().Content; !strings.Contains(content, "73 × 16 · Fixed") {
+		t.Fatalf("shared terminal size disappeared from the header: %q", content)
+	}
+}
+
 // A host's fully qualified name can exceed the terminal width on its own.
 func TestResultHeaderKeepsExitCodeVisible(t *testing.T) {
 	d := dashboardUI{width: 80, height: 8, page: "result", exitCode: 23,

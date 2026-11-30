@@ -10,7 +10,7 @@ Running `clistream` in a terminal on Linux or macOS opens a full-screen applicat
 |---|---|
 | Connecting | Draw the header before dialing. Show a spinner and `Connecting to HOST`. On failure, show the reason with `R Retry` and `Q Quit`. With no saved server, show the existing pairing command. |
 | Supervisors | Show a live table with **Program**, **Host**, **State**, **Mode**, and **ID**. Open this screen even when exactly one supervisor is available. With zero rows, show `Connected · Waiting for supervisors`. Preserve selection by supervisor ID as the table refreshes. |
-| Attached | Show `CLIStream Client │ Attached to PROGRAM on HOST` above the remote terminal. Ctrl-] and Ctrl-[ cycle forward and backward through running apps in table order, wrapping at either end. Ctrl-G returns home to the supervisor table. All apps keep running. When a text-mode child exits, inspect its retained output and exit status, then press Enter to return home. An alternate-screen program returns directly to the table. |
+| Attached | Show the program and host above the remote terminal. On a PTY, put the grid and sizing mode first so they stay visible with a long hostname. Ctrl-] and Ctrl-[ cycle through running apps. Ctrl-G returns to the supervisor table. All apps keep running. After a text-mode child exits, inspect its retained output and press Enter to return home. An alternate-screen program returns directly to the table. |
 | Connection lost | Immediately stop accepting remote input and show `Disconnected from HOST`. Retry returns to the table. The operator explicitly chooses where to attach again. |
 
 The table can show running and stopped programs together.
