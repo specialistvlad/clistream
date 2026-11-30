@@ -69,7 +69,9 @@ final class SessionTests: XCTestCase {
       }
     #endif
     _ = try await fixtureResponse("RESET")
-    let app = try await pairedApp(session: "CLISTREAM_UI_PTY")
+    let launchArguments = ProcessInfo.processInfo.environment["CLISTREAM_DUO_NAME"]?.isEmpty == false
+      ? ["--ui-test-slow-grid"] : []
+    let app = try await pairedApp(session: "CLISTREAM_UI_PTY", launchArguments: launchArguments)
     let view = app.descendants(matching: .any)["session-terminal"].firstMatch
     XCTAssertTrue(view.waitForExistence(timeout: 10), app.debugDescription)
     let rendered = XCTNSPredicateExpectation(
@@ -185,8 +187,14 @@ final class SessionTests: XCTestCase {
       terminalViewAction("Zoom In")
       terminalViewAction("Fit")
       terminalViewAction("Use This View’s Size")
+      let progress = app.descendants(matching: .any).matching(NSPredicate(
+        format: "identifier == %@ AND (label CONTAINS %@ OR value CONTAINS %@)",
+        "action-progress", "Updating shared terminal", "Updating shared terminal")
+      ).firstMatch
+      if duo { XCTAssertTrue(progress.waitForExistence(timeout: 5)) }
       let resizedGrid = try await fixtureResponse("RESIZED")
       XCTAssertNotEqual(firstGrid, resizedGrid)
+      if duo { XCTAssertTrue(progress.waitForNonExistence(timeout: 12)) }
       // Measure the hit in a settled viewport. Focusing an unfocused
       // terminal can bring up the software keyboard during the first tap.
       if !app.keyboards.firstMatch.exists { try await selectKey("Show Keyboard", on: "inner") }
@@ -211,6 +219,10 @@ final class SessionTests: XCTestCase {
       }
       if app.keyboards.firstMatch.exists { try await selectKey("Hide Keyboard", on: "inner") }
       terminalViewAction("Follow This View")
+      let sizingMenu = app.buttons["terminal-view-menu"].firstMatch
+      let follows = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value CONTAINS %@", "Following this view"), object: sizingMenu)
+      XCTAssertEqual(XCTWaiter.wait(for: [follows], timeout: 12), .completed)
       let followedGrid = try await fixtureResponse("GRID")
       if duo {
         try await moveDuo(to: "Closed", scenario: "input", in: app)
@@ -362,7 +374,8 @@ final class SessionTests: XCTestCase {
   #endif
 
   @MainActor private func pairedApp(
-    session: String, largeText: Bool = false, scrollList: Bool = false
+    session: String, largeText: Bool = false, scrollList: Bool = false,
+    launchArguments: [String] = []
   ) async throws
     -> XCUIApplication
   {
@@ -370,6 +383,7 @@ final class SessionTests: XCTestCase {
     let env = ProcessInfo.processInfo.environment
     let id = try XCTUnwrap(env[session])
     let app = XCUIApplication()
+    app.launchArguments += launchArguments
     if largeText {
       // Use the user's system setting so the subsequent audit can exercise other sizes.
       let original = try await fixtureResponse("content-size/current")

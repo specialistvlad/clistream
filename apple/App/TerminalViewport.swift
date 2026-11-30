@@ -96,7 +96,8 @@ struct TerminalViewMenu: View {
       TerminalViewChoices(connection: connection)
     }
     .accessibilityIdentifier("terminal-view-menu")
-    .accessibilityValue(connection.viewport.fitting ? "Fit" : "Zoomed")
+    .accessibilityValue([connection.viewport.fitting ? "Fit" : "Zoomed", connection.grid?.label]
+      .compactMap { $0 }.joined(separator: " · "))
   }
 }
 

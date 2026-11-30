@@ -926,6 +926,9 @@ final class NativeSessionTests: XCTestCase {
   }
 
   @MainActor func testTerminalViewControls() async throws {
+    if ProcessInfo.processInfo.environment["CLISTREAM_DUO_NAME"]?.isEmpty == false {
+      throw XCTSkip("Duo checks resize progress within its terminal input and pose-change case.")
+    }
     let app = try await openPipe(terminal: true, launchArguments: ["--ui-test-slow-grid"])
     defer { app.terminate() }
     XCTAssertTrue(terminalViewMenu(in: app).waitForExistence(timeout: 30))
@@ -1025,14 +1028,9 @@ final class NativeSessionTests: XCTestCase {
   private func invitation() async throws -> String { try await fixtureResponse("QR") }
   @MainActor func confirmPairing(_ pair: XCUIElement, in app: XCUIApplication,
                                  file: StaticString = #filePath, line: UInt = #line) {
-    XCTAssertTrue(pair.waitForExistence(timeout: 12), file: file, line: line)
+    activate(pair, file: file, line: line)
     #if os(macOS)
-      app.activate()
-      XCTAssertTrue(pair.wait(for: \.isHittable, toEqual: true, timeout: 10))
-      app.typeKey(.return, modifierFlags: [])
-      XCTAssertTrue(pair.waitForNonExistence(timeout: 12))
-    #else
-      activate(pair)
+      XCTAssertTrue(pair.waitForNonExistence(timeout: 12), file: file, line: line)
     #endif
   }
   #if os(macOS)

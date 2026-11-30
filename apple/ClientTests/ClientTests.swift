@@ -315,6 +315,17 @@ final class ClientTests: XCTestCase {
     XCTAssertEqual(view.rows, 39)
     XCTAssertTrue(view.getTerminal().isCurrentBufferAlternate)
     XCTAssertTrue(view.getTerminal().mouseMode != .off)
+    // An iPad can rotate while its window bounds and size class stay the same.
+    model.terminalLayout(
+      view: CGSize(width: 980, height: 640), window: CGSize(width: 1180, height: 800),
+      cell: CGSize(width: 10, height: 20), allowsAutomaticSizing: true, orientation: 1)
+    model.changeGrid(.follow)
+    model.terminalLayout(
+      view: CGSize(width: 1170, height: 780), window: CGSize(width: 1180, height: 800),
+      cell: CGSize(width: 10, height: 20), allowsAutomaticSizing: true, orientation: 3)
+    try await waitUntil {
+      model.grid?.followsThisView == true && model.grid?.Cols == 117 && model.grid?.Rows == 39 && !model.gridPending
+    }
     delegate.send(source: view, data: Array("measure\n".utf8)[...])
     try await waitUntil { model.status == "Process exited with status 23" }
     let screen = String(decoding: view.getTerminal().getBufferAsData(), as: UTF8.self)

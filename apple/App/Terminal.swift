@@ -332,13 +332,15 @@ private func visibleText(in view: TerminalView) -> String {
       canvas.center = CGPoint(x: frame.midX, y: frame.midY)
       canvas.transform = CGAffineTransform(scaleX: frame.width / size.width, y: frame.height / size.height)
       let view = bounds.size
+      let orientation = window?.windowScene?.effectiveGeometry.interfaceOrientation.rawValue ?? 0
       let window = window?.bounds.size ?? .zero
       let cell = terminal.gridCellSize
       let allowed = allowsAutomaticSizing
       let variant = layoutVariant
       DispatchQueue.main.async { [weak self] in
         self?.connection.terminalLayout(
-          view: view, window: window, cell: cell, allowsAutomaticSizing: allowed, variant: variant)
+          view: view, window: window, cell: cell, allowsAutomaticSizing: allowed,
+          variant: variant, orientation: orientation)
       }
     }
 

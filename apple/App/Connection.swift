@@ -64,10 +64,12 @@ final class Connection: ObservableObject {
   private var viewportSize = CGSize.zero
   private var windowSize = CGSize.zero
   private var layoutVariant = 0
+  private var layoutOrientation = 0
   private var referenceCell = CGSize.zero
   private var followTask: Task<Void, Never>?
   private var followSize: CGSize?
   private var gridAcknowledged: UInt64?
+  private var armingFollow = false
   private var drainingReplay = false
   private enum TerminalFrame {
     case grid(TerminalGrid)
@@ -417,15 +419,21 @@ final class Connection: ObservableObject {
     if let anchor { pending.insert(.grid(anchor), at: 0) }
   }
 
-  func terminalLayout(view: CGSize, window: CGSize, cell: CGSize, allowsAutomaticSizing: Bool, variant: Int = 0) {
+  func terminalLayout(
+    view: CGSize, window: CGSize, cell: CGSize, allowsAutomaticSizing: Bool,
+    variant: Int = 0, orientation: Int = 0
+  ) {
     guard view.width > 0, view.height > 0, cell.width > 0, cell.height > 0 else { return }
     viewportSize = view
     referenceCell = cell
-    guard allowsAutomaticSizing, window != .zero, window != windowSize || variant != layoutVariant else { return }
+    guard allowsAutomaticSizing, window != .zero,
+      window != windowSize || variant != layoutVariant || orientation != layoutOrientation
+    else { return }
     let hadWindow = windowSize != .zero
     windowSize = window
     layoutVariant = variant
-    guard hadWindow, grid?.followsThisView == true else { return }
+    layoutOrientation = orientation
+    guard hadWindow, grid?.followsThisView == true || armingFollow else { return }
     followSize = view
     followTask?.cancel()
     followTask = Task { [weak self] in
@@ -465,10 +473,12 @@ final class Connection: ObservableObject {
     followTask = nil
     followSize = nil
     gridAcknowledged = nil
+    armingFollow = false
   }
 
   private func finishGridRequest() {
     gridAcknowledged = nil
+    armingFollow = false
     gridPending = false
     if followTask == nil { sendSettledGrid() }
   }
@@ -481,6 +491,7 @@ final class Connection: ObservableObject {
     let rows = Int((viewSize.height / referenceCell.height).rounded(.down)).clamped(to: 1...256)
     if action == .update && (!grid.followsThisView || (cols == grid.Cols && rows == grid.Rows)) { return }
     gridPending = true
+    armingFollow = action == .follow
     gridError = nil
     Task {
       #if DEBUG
