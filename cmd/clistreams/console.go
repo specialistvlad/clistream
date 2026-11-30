@@ -34,6 +34,7 @@ type childDisplay struct {
 	process    *session.Process
 	view       *session.TerminalView
 	cancel     context.CancelFunc
+	live       atomic.Bool
 }
 type attachOnly struct{}
 type childStarted struct{}
@@ -252,7 +253,7 @@ func (m *supervisorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			defer close(done)
 			<-ev.ready
 			client.CopyInput(v, func(b []byte) error {
-				if ev.process != nil && m.local {
+				if ev.process != nil && m.local && (ev.mode == "pipe" || ev.live.Load()) {
 					_ = ev.process.Input(b)
 				}
 				return nil
@@ -268,6 +269,9 @@ func (m *supervisorModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case childOutput:
 		if ev.child == m.child {
 			m.projection.Apply(m.emulator, ev.event)
+			if ev.event.Op == "live" {
+				ev.child.live.Store(true)
+			}
 			if m.child.mode == "pty" {
 				ev.data = m.geometry.Filter(ev.data)
 			}

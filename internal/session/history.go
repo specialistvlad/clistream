@@ -78,6 +78,9 @@ func (h *history) append(record wire.Message) {
 func (h *history) finish(code int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.owner != 0 {
+		h.publishGrid(0, h.grid.Cols, h.grid.Rows)
+	}
 	h.finished = true
 	h.code = code
 	h.wake()

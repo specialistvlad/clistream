@@ -71,7 +71,8 @@ struct DesktopTerminal: View {
           .frame(width: 8, height: 8).accessibilityHidden(true)
         DesktopConnectionStatus(workspace: workspace, server: row.server.id, online: online)
         Spacer()
-        Text(connection.grid?.label ?? ((item.Mode == "pipe" ? "Pipe" : "PTY") + (item.running ? "" : " · Stopped")))
+        Text((connection.attached && item.running ? connection.grid?.label : nil)
+          ?? ((item.Mode == "pipe" ? "Pipe" : "PTY") + (item.running ? "" : " · Stopped")))
           .accessibilityIdentifier("terminal-grid-status")
       }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 12).frame(minHeight: 26)
     }

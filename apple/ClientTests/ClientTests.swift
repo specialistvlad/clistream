@@ -302,6 +302,7 @@ final class ClientTests: XCTestCase {
     delegate.sizeChanged(source: view, newCols: 0, newRows: 39)
     delegate.sizeChanged(source: view, newCols: 117, newRows: 39)
     XCTAssertEqual(model.grid, initial)
+    view.receive(Data("\u{1B}[?1049h\u{1B}[?1000h".utf8))
     model.terminalLayout(
       view: CGSize(width: 1170, height: 780), window: CGSize(width: 1180, height: 800),
       cell: CGSize(width: 10, height: 20), allowsAutomaticSizing: true)
@@ -312,6 +313,8 @@ final class ClientTests: XCTestCase {
     XCTAssertNil(model.gridError)
     XCTAssertEqual(view.columns, 117)
     XCTAssertEqual(view.rows, 39)
+    XCTAssertTrue(view.getTerminal().isCurrentBufferAlternate)
+    XCTAssertTrue(view.getTerminal().mouseMode != .off)
     delegate.send(source: view, data: Array("measure\n".utf8)[...])
     try await waitUntil { model.status == "Process exited with status 23" }
     let screen = String(decoding: view.getTerminal().getBufferAsData(), as: UTF8.self)

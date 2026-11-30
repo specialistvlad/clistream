@@ -56,7 +56,9 @@ struct MobileTerminal: View {
     return [item.Host, status, online ? mode : nil].compactMap { $0 }.joined(separator: " · ")
   }
   private var mode: String {
-    item.Mode == "pty" ? (connection.grid.map { "PTY " + $0.label } ?? "PTY") : "Pipe"
+    guard item.Mode == "pty" else { return "Pipe" }
+    guard connection.attached && item.running, let grid = connection.grid else { return "PTY" }
+    return "PTY " + grid.label
   }
 
   var body: some View {

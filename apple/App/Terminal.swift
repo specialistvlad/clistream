@@ -250,14 +250,7 @@ private func visibleText(in view: TerminalView) -> String {
 
     private func applyTextSize() {
       if let connection = (terminalDelegate as? TerminalDelegate)?.connection,
-        connection.selected?.Mode == "pty" {
-        let base = UIFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
-        if font != base {
-          font = base
-          if let grid = connection.grid { applyGrid(grid) }
-        }
-        return
-      }
+        connection.selected?.Mode == "pty" { return }
       let base = UIFont.monospacedSystemFont(ofSize: traitCollection.horizontalSizeClass == .regular ? 13 : 12, weight: .regular)
       let scaled = UIFontMetrics(forTextStyle: .body).scaledFont(for: base, compatibleWith: traitCollection)
       if font != scaled { font = scaled }
@@ -375,6 +368,12 @@ private func visibleText(in view: TerminalView) -> String {
       }
       view.returnByteSequence = connection.selected?.Mode == "pipe" ? [10] : [13]
       view.terminalDelegate = context.coordinator
+      if connection.selected?.Mode == "pty" {
+        // SwiftTerm resets modes on a font change. Set the reference font
+        // before installing the renderer and consuming any retained output.
+        let reference = UIFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+        if view.font != reference { view.font = reference }
+      }
       view.accessibilityLabel = "Terminal"
       view.accessibilityIdentifier = "session-terminal"
       let host = TerminalHost(terminal: view, connection: connection)
