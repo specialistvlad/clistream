@@ -98,7 +98,8 @@ struct DesktopSidebar: View {
           let status = !item.running ? item.exitCode.map { "Exit " + String($0) } ?? "Stopped"
             : (item.revision ?? 0) == 0 ? "Attach only" : nil
           let sameHost = duplicates.filter { $0.Host == item.Host }.count > 1
-          let caption = [status, duplicates.count > 1 ? item.Host : nil, sameHost ? String(item.id.prefix(8)) : nil]
+          let differentHost = duplicates.contains { $0.Host != item.Host }
+          let caption = [status, sameHost ? String(item.id.prefix(8)) : nil, differentHost ? item.Host : nil]
             .compactMap { $0 }.joined(separator: " · ")
           if !caption.isEmpty { Text(caption).font(.caption).foregroundStyle(.secondary) }
         }

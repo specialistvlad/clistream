@@ -45,7 +45,7 @@ CLI row states:
 | Stopped | Gray (`stoppedSymbol`) | `Exit N` |
 | Attach only (`--once`) | Accent | `Attach only` |
 | Server revoked | Gray | none |
-| Duplicate name under one server | Accent | Host name and, if repeated on that host, the first 8 characters of the supervisor ID |
+| Duplicate name under one server | Accent | Host name when CLIs span hosts. The first 8 characters of the supervisor ID distinguish repeats on one host. |
 
 Selection is the system's rounded highlight (radius 8): gray while the terminal has keyboard focus, accent while the sidebar has it. The secondary-click target shows the system's 2 pt accent ring.
 

@@ -15,10 +15,20 @@ extension NativeSessionTests {
     let ip = servers.matching(NSPredicate(format: "label == %@", "Server " + address))
     let alias = servers.matching(NSPredicate(format: "label == %@", "Server " + hostname))
     let clis = window.descendants(matching: .any).matching(identifier: "session-" + session)
+    addTeardownBlock { @MainActor in
+      if app.state == .notRunning { app.launch() }
+      let cancel = app.sheets.buttons["Cancel"].firstMatch
+      if cancel.exists { cancel.click() }
+      if alias.firstMatch.waitForExistence(timeout: 3) {
+        alias.firstMatch.rightClick()
+        try self.clickMacMenuItem("Remove Server…", in: app)
+        app.buttons["Remove"].firstMatch.click()
+      }
+    }
 
     for _ in 0..<2 {
       let link = try await fixtureResponse("QR-HOSTNAME")
-      app.open(try XCTUnwrap(URL(string: link)))
+      try pasteMacInvitation(link, in: app)
       confirmPairing(pairingButton(in: app), in: app)
       XCTAssertTrue(alias.firstMatch.waitForExistence(timeout: 12))
       XCTAssertEqual(alias.count, 1)
@@ -26,7 +36,7 @@ extension NativeSessionTests {
     }
 
     let rejected = try await fixtureResponse("QR-HOSTNAME-REJECT")
-    app.open(try XCTUnwrap(URL(string: rejected)))
+    try pasteMacInvitation(rejected, in: app)
     let pair = pairingButton(in: app)
     XCTAssertTrue(pair.waitForExistence(timeout: 12))
     pair.click()

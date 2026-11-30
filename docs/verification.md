@@ -8,7 +8,9 @@ To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run wo
 
 ## Paired addresses
 
-Both Apple schemes compiled with `build-for-testing`. The Go tests and end-to-end suite passed on macOS. The hosted Mac suite checks hostname and IP pairing with one broker, re-pairing, rejection and relaunch, plus row spacing with two live servers while resizing and scrolling the sidebar. The Apple client tests cover enrollment migration and Finder and Files credential lookup. Hosted Apple UI results for this revision are pending.
+Both Apple schemes compiled with `build-for-testing`. The Go tests and end-to-end suite passed locally on macOS and on hosted Linux. A headless storage check resolved both legacy and new Finder enrollment directories.
+
+The first hosted Mac run passed the two-server input and row geometry case, Tree and List, search and the Finder round trip. Its repeated-pairing test missed the second confirmation sheet and left a hostname entry that affected the following removal test. The regression now uses File → Paste Invitation and cleans up its entry during teardown. The first shared run stopped when the iPad test did not see initial terminal output. The focused Mac and shared reruns remain pending. [Initial hosted matrix](https://github.com/specialistvlad/clistream/actions/runs/46535035178)
 
 ## Stable terminal grids · November 30, 2026
 
