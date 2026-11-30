@@ -852,18 +852,29 @@ final class NativeSessionTests: XCTestCase {
     #endif
   }
 
-  @MainActor private func chooseTerminalView(_ title: String, in app: XCUIApplication) {
-    activate(app.descendants(matching: .any)["terminal-view-menu"].firstMatch)
+  @MainActor private func chooseTerminalView(
+    _ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+  ) {
     #if os(macOS)
-      activate(app.menuItems[title].firstMatch)
+      activate(app.descendants(matching: .any)["terminal-view-menu"].firstMatch, file: file, line: line)
+      activate(app.menuItems[title].firstMatch, file: file, line: line)
     #else
-      activate(app.buttons[title].firstMatch)
+      if app.keyboards.firstMatch.exists {
+        touchTerminalKey("Hide Keyboard", in: app, file: file, line: line)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), file: file, line: line)
+      }
+      let menu = app.buttons["terminal-view-menu"].firstMatch
+      XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 12), file: file, line: line)
+      activate(menu, file: file, line: line)
+      activate(app.buttons[title].firstMatch, file: file, line: line)
     #endif
   }
 
   @MainActor private func selectSharedSession(_ id: String, in app: XCUIApplication) {
     let row = app.descendants(matching: .any)["session-" + id].firstMatch
     #if os(iOS)
+      let sidebar = app.buttons["Show Sidebar"].firstMatch
+      if !row.isHittable && sidebar.isHittable { activate(sidebar) }
       if !row.isHittable {
         activate(app.buttons["Session"].firstMatch)
         activate(app.buttons["Detach"].firstMatch)

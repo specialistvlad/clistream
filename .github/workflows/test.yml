@@ -93,19 +93,25 @@ jobs:
             exit 2
           fi
           simulator() {
-            local selected id model runtime
+            local selected id model runtime device_type
             selected=$(xcrun simctl list devices available --json | jq -er --arg suite "$DEVICE" --arg version "$REQUESTED_RUNTIME" --args '
               [.devices | to_entries[] | select(.key | contains("iOS-27-"))]
-              | map(select($version == "" or (.key | endswith("iOS-" + ($version | split(".") | join("-"))))))
-              | sort_by(.key | capture("iOS-(?<version>[0-9]+(?:-[0-9]+)*)").version | split("-") | map(tonumber))
-              | (if $suite == "shared" then . else reverse end)
+              | map(. + {version: (.key | capture("iOS-(?<parts>[0-9]+(?:-[0-9]+)*)").parts | split("-") | map(tonumber))})
+              | map(select($version == "" or (.version | map(tostring) | join(".")) == $version))
+              | sort_by(.version)
+              | (if $suite == "shared" or $suite == "Duo" then . else reverse end)
               | first(.[] as $runtime | $ARGS.positional[] as $model | $runtime.value[]
-                  | select(.name == $model) | [.udid, .name, $runtime.key])
+                  | select(.name == $model) | [.udid, .name, $runtime.key, .deviceTypeIdentifier])
                 // error("none of the requested iOS 27 simulators are installed")
               | @tsv' "$@") || return 1
-            IFS=$'\t' read -r id model runtime <<< "$selected"
+            IFS=$'\t' read -r id model runtime device_type <<< "$selected"
             echo "Selected $model on $runtime" >&2
-            xcrun simctl rename "$id" "CLIStream CI $model" || return 1
+            if [[ "$DEVICE" == Duo ]]; then
+              # The pre-seeded Duo data failed migration even after an erase.
+              id=$(xcrun simctl create "CLIStream CI $model" "$device_type" "$runtime") || return 1
+            else
+              xcrun simctl rename "$id" "CLIStream CI $model" || return 1
+            fi
             echo "$id"
           }
           run_mobile() {

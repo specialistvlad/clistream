@@ -10,7 +10,7 @@ To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run wo
 
 The Go integration suite passed on macOS and Linux. Two viewers and a late joiner observe ordered grid changes. The coverage checks actual child dimensions, resize signal counts, an outdated request, a write from a non-controller, owner detach and a managed restart that retains the last grid. The release archive, Linux deployment and previous-binary pipe compatibility checks passed. Both Apple schemes compile with Xcode 27.1.
 
-The hosted Apple matrix covers terminal sizing on macOS, iPhone, iPad and Duo, a shared grid handoff with four clients, and Apple viewers connected to a Linux supervisor. Results are pending in the Test workflow.
+Focused hosted macOS cases passed manual and automatic sizing, zoom, keyboard input and resize progress. On iPhone the end-to-end terminal input case passed those sizing actions and verified the pointer cell after rotation. The separate iPhone progress case timed out during XCTest menu inspection. The full matrix also covers iPad, Duo, a shared grid handoff with four clients, and Apple viewers connected to a Linux supervisor. The pre-seeded Duo simulator failed data migration before launching the app. The workflow now creates a fresh Duo on an installed runtime. The remaining hosted results are pending. [Mac controls](https://github.com/specialistvlad/clistream/actions/runs/46489083254) · [iPhone cases](https://github.com/specialistvlad/clistream/actions/runs/46489082903)
 
 ## Native action progress and duplicate-click protection
 
