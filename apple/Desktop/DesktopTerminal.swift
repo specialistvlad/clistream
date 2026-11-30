@@ -40,12 +40,16 @@ struct DesktopTerminal: View {
           }
         } else if connection.selected != nil {
           LiveTerminal(connection: connection, suppressCursor: actions.revoked)
-            .id(item.ID)
-        } else { ProgressView() }
+            .id(connection.renderID)
+        } else { Color.clear }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
       .padding(.horizontal, 16).padding(.vertical, 10)
       .background(Color(nsColor: .textBackgroundColor))
+      if let message = workspace.sessionWork[row.id] ?? connection.attachmentProgress
+        ?? (connection.eofPending ? "Sending EOF…" : nil) {
+        ActionProgress(message).padding(8)
+      }
       if actions.revoked {
         strip(symbol: "exclamationmark.triangle.fill", warning: true,
           text: "This device’s access to " + row.server.name + " was revoked. Pair again with a fresh invitation.",
@@ -82,9 +86,9 @@ struct DesktopTerminal: View {
         Image(systemName: symbol).foregroundStyle(warning ? DesktopStatusColor.warning(appearance) : Color.secondary)
         Text(text)
         Spacer()
-        Button(action, action: perform).controlSize(.small)
+        Button(action, action: perform).controlSize(.small).disabled(actions.busy)
         if let edit {
-          Button("Edit Arguments…", systemImage: "pencil", action: edit).controlSize(.small)
+          Button("Edit Arguments…", systemImage: "pencil", action: edit).controlSize(.small).disabled(actions.busy)
         }
       }.font(.callout).padding(.horizontal, 16).padding(.vertical, 6)
     }
@@ -126,7 +130,13 @@ struct DesktopPorts: View {
             }
             .toggleStyle(.switch).controlSize(.mini)
             .disabled(!connection.attached || connection.changingForwards.contains(name)).accessibilityIdentifier("forward-" + name)
-            if let address = connection.forwarding[name] {
+            if connection.changingForwards.contains(name) {
+            ActionProgress(connection.forwarding[name] == nil ? "Opening forward…" : "Closing forward…")
+          }
+          if let error = connection.forwardErrors[name] {
+            Text(error).font(.caption).foregroundStyle(.red)
+          }
+          if let address = connection.forwarding[name], !connection.changingForwards.contains(name) {
               HStack {
                 Text(address).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                   .accessibilityIdentifier("forward-address-" + name)

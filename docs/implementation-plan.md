@@ -4,6 +4,12 @@
 
 The clients support live sessions, managed commands, retained results, and named port forwarding. The Mac app provides writable Finder workspaces. The owner approved writable iOS Files workspaces as part of the mobile redesign. [Native client guide](apple-client-design.md) · [Verification record](verification.md)
 
+## Native action progress and duplicate-click protection
+
+Use server, session and port identities to share pending state among Mac toolbar and menu commands, mobile terminal actions and mobile swipe actions. Show operation names at the point of interaction, keep pairing and argument drafts open on failure, and clear connecting state at the attachment handshake. The native Finder and Files handoffs show lookup progress. The daemon, supervisor and Go CLI on Linux and macOS continue to use the existing protocol and lifecycle revision checks.
+
+Update the native client guide and acceptance criteria. Run the two Apple build-for-testing schemes and the full hosted matrix. Cover delayed enrollment and rejected enrollment, per-session exclusion, lifecycle controls, reconnect, retained output, forwarded ports, Finder and Files, Mac context menus, and mobile compact and regular layouts. Check accessibility of status labels on hosted runners. Record CI outcomes in the verification record.
+
 ## Apple design revision · November 24, 2026
 
 Approved scope follows steps 2, 4, 5 and 7 of the [Mac handoff](design/macos/implementation-prompt.md) and [mobile handoff](design/ios/implementation-prompt.md). Use DesktopApp and DesktopSidebar for the Mac window, menus and first launch, DesktopTerminal for stopped and revoked output and Ports, and DesktopSheets and DesktopCommands for pairing, command review and key-window commands. Use MobileServers for iPhone, iPad and Duo navigation and first launch, MobileTerminal and TerminalKeyBar for adaptive terminal controls, and MobileSheets, MobileInvitations and MobileScanner for Ports, pairing and scanning.

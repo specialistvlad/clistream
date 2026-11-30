@@ -22,6 +22,17 @@ enum Core {
 enum SessionAction: String {
   case start, stop, restart, command, result
   case launch = "run-command"
+
+  func progress(running: Bool) -> String {
+    switch self {
+    case .start: return "Starting…"
+    case .stop: return "Stopping…"
+    case .restart: return "Restarting…"
+    case .launch: return running ? "Restarting…" : "Starting…"
+    case .command: return "Loading arguments…"
+    case .result: return "Loading final output…"
+    }
+  }
 }
 
 enum TerminalInput {
@@ -59,6 +70,11 @@ extension Core {
       fields["Cols"] = columns
       fields["Rows"] = rows
     }
+    #if DEBUG
+      if action == .restart, CommandLine.arguments.contains("--ui-test-slow-restart") {
+        try? await Task.sleep(for: .seconds(4))
+      }
+    #endif
     guard !Task.isCancelled else { return Reply(Error: CancellationError().localizedDescription) }
     let reply = await transport(fields)
     // The command lookup only reads the reviewed run. A lost reply to a

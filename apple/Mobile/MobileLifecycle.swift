@@ -18,11 +18,18 @@ import SwiftUI
       }
     }
   }
+  private var loadingDraft = false
   @Published var draft: Draft?
   @Published var confirmation: Confirmation?
 
-  func review(_ row: WorkspaceSession) async {
-    guard row.item.editable == true else { return }
+  func review(_ row: WorkspaceSession, in workspace: Workspace) async {
+    guard draft == nil, !loadingDraft, row.item.editable == true,
+      workspace.begin("Loading arguments…", for: row) else { return }
+    loadingDraft = true
+    defer {
+      loadingDraft = false
+      workspace.finish(row)
+    }
     let reply = await Core.action(
       .command, directory: row.server.directory, target: row.item,
       arguments: nil, columns: nil, rows: nil)
@@ -40,10 +47,15 @@ import SwiftUI
     }
   }
 
-  func perform(
+  @discardableResult func perform(
     _ action: SessionAction, _ row: WorkspaceSession, in workspace: Workspace,
     arguments: [Data]? = nil
-  ) async {
+  ) async -> String? {
+    guard workspace.existingTerminal(row)?.attachmentProgress == nil,
+      workspace.begin(action.progress(running: row.item.running), for: row) else {
+      return "Another action is already in progress."
+    }
+    defer { workspace.finish(row) }
     let error: String?
     if let existing = workspace.existingTerminal(row) {
       error = await existing.changeRun(action, item: row.item, arguments: arguments)
@@ -53,8 +65,9 @@ import SwiftUI
         arguments: arguments, columns: nil, rows: nil)
       error = reply.Error
     }
-    workspace.retry(row.server)
-    if let error { confirmation = .error(error) }
+    workspace.refreshAfterAction(row.server)
+    if action != .launch, let error { confirmation = .error(error) }
+    return error
   }
 }
 
@@ -64,8 +77,9 @@ struct MobileLifecyclePresentation: ViewModifier {
   func body(content: Content) -> some View {
     content.sheet(item: $actions.draft) { draft in
       CommandSheet(draft: draft) { argv in
-        actions.draft = nil
-        Task { await actions.perform(.launch, draft.row, in: workspace, arguments: argv) }
+        let error = await actions.perform(.launch, draft.row, in: workspace, arguments: argv)
+        if error == nil { actions.draft = nil }
+        return error
       }
     }.alert(
       actions.confirmation?.title ?? "",

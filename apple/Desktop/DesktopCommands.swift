@@ -7,6 +7,10 @@ import SwiftUI
   let server: ServerProfile?
   let revoked: Bool
   let attached: Bool
+  let busy: Bool
+  let canSendEOF: Bool
+  let opening: Bool
+  let retrying: Bool
   let openWindow: OpenWindowAction
   var managed: Bool { (row?.item.revision ?? 0) > 0 }
   var finder: Bool { row?.item.workspace == true && !revoked }
@@ -73,25 +77,25 @@ struct DesktopCommands: Commands {
       Menu("Group By") { Picker("Group By", selection: $grouping) { groupChoices }.pickerStyle(.inline) }
     }
     CommandMenu("Session") {
-      Button("Open in New Tab") { context?.perform(.tab) }.disabled(context?.row == nil)
-      Button("Open in New Window") { context?.perform(.window) }.disabled(context?.row == nil)
+      Button("Open in New Tab") { context?.perform(.tab) }.disabled(context?.row == nil || context?.opening == true)
+      Button("Open in New Window") { context?.perform(.window) }.disabled(context?.row == nil || context?.opening == true)
       Divider()
       let running = context?.row?.item.running ?? true
       desktopMenuButton(running ? "Restart" : "Start", symbol: running ? "arrow.counterclockwise" : "play.fill") {
         context?.perform(running ? .restart : .start)
       }
-      .keyboardShortcut("r").disabled(context?.managed != true || context?.revoked == true)
+      .keyboardShortcut("r").disabled(context?.busy == true || context?.managed != true || context?.revoked == true)
       desktopMenuButton("Stop", symbol: "stop") { context?.perform(.stop) }
-        .keyboardShortcut(".").disabled(!running || context?.managed != true || context?.revoked == true)
+        .keyboardShortcut(".").disabled(!running || context?.busy == true || context?.managed != true || context?.revoked == true)
       desktopMenuButton("Edit Arguments…", symbol: "pencil") { context?.perform(.edit) }
-        .keyboardShortcut("<").disabled(context?.row?.item.editable != true || context?.revoked == true)
+        .keyboardShortcut("<").disabled(context?.busy == true || context?.row?.item.editable != true || context?.revoked == true)
       desktopMenuButton("Send EOF", symbol: "text.append") { context?.perform(.eof) }
-        .disabled(context?.row?.item.Mode != "pipe" || context?.attached != true)
+        .disabled(context?.canSendEOF != true)
       desktopMenuButton("Reconnect", symbol: "arrow.clockwise") { context?.perform(.reconnect) }
-        .disabled(context?.reconnect != true)
+        .disabled(context?.busy == true || context?.reconnect != true)
       Divider()
       desktopMenuButton("Show in Finder", symbol: "folder") { context?.perform(.finder) }
-        .keyboardShortcut("r", modifiers: [.option, .command]).disabled(context?.finder != true)
+        .keyboardShortcut("r", modifiers: [.option, .command]).disabled(context?.busy == true || context?.finder != true)
       desktopMenuButton("Show Ports", symbol: "sidebar.right") { context?.state.ports.toggle() }
         .disabled(context?.row == nil).keyboardShortcut("i", modifiers: [.option, .command])
     }
@@ -99,7 +103,7 @@ struct DesktopCommands: Commands {
       Button("Rename…") { if let context, let server = context.server { context.rename(server) } }
         .disabled(context?.server == nil)
       Button("Reconnect") { if let server = context?.server { Workspace.shared.retry(server) } }
-        .disabled(context?.server == nil)
+        .disabled(context?.server == nil || context?.retrying == true)
       Divider()
       desktopMenuButton("Remove Server…", symbol: "trash") {
         if let server = context?.server { context?.state.alert = .remove(server) }

@@ -8,15 +8,21 @@ struct MobileScanner: View {
   @Environment(\.openURL) private var openURL
   private enum Camera { case checking, ready, denied, unavailable }
   @State private var camera = Camera.checking
+  @State private var lastCode: String?
+  @State private var invalidCode = false
 
   var body: some View {
     ScrollView {
       VStack(spacing: 16) {
         ZStack {
           switch camera {
-          case .checking: ProgressView()
+          case .checking: ActionProgress("Preparing camera…")
           case .ready:
-            QRReader(detected: { _ = flow.scanned($0) }, unavailable: { camera = .unavailable })
+            QRReader(detected: { code in
+              guard code != lastCode else { return }
+              lastCode = code
+              invalidCode = !flow.scanned(code)
+            }, unavailable: { camera = .unavailable })
           case .unavailable:
             ContentUnavailableView(
               "Camera Unavailable", systemImage: "qrcode.viewfinder",
@@ -33,6 +39,7 @@ struct MobileScanner: View {
             }
           }
         }.aspectRatio(1, contentMode: .fit).clipShape(.rect(cornerRadius: 32))
+        if invalidCode { Text("Invalid invitation QR code").foregroundStyle(.red) }
         Text("Point the camera at the QR code in the clistreamd terminal.").font(.headline)
         Text("Open clistreamd in a terminal to show the code. An invitation lasts three minutes unless its server made it longer.")
           .font(.subheadline).foregroundStyle(.secondary)
@@ -48,6 +55,11 @@ struct MobileScanner: View {
         Button("Close", systemImage: "xmark") { flow.page = nil }.labelStyle(.iconOnly)
           .accessibilityIdentifier("workspace-cancel")
       }
+    }
+    .task(id: lastCode) {
+      guard invalidCode else { return }
+      try? await Task.sleep(for: .seconds(3))
+      if !Task.isCancelled { invalidCode = false }
     }
     .task(id: scenePhase) {
       guard scenePhase == .active else { return }

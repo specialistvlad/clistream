@@ -53,9 +53,16 @@ private struct DesktopWindow: View {
     if case .server(let id) = state.selection { return workspace.profiles.first { $0.id == id } }
     return row?.server
   }
+  private var busy: Bool {
+    connection.attachmentProgress != nil || row.map { workspace.sessionWork[$0.id] != nil } == true
+  }
   private var actions: DesktopContext {
     DesktopContext(state: state, row: row, server: selectedServer,
       revoked: row.map { workspace.revoked($0.server) } == true, attached: connection.attached,
+      busy: busy, canSendEOF: !busy && connection.attached && !connection.eofPending && !connection.eofSent
+        && row?.item.Mode == "pipe",
+      opening: row.map(state.isOpening) == true,
+      retrying: selectedServer.map { workspace.serverWork[$0.id] != nil } == true,
       openWindow: openWindow)
   }
   var body: some View {
@@ -95,19 +102,15 @@ private struct DesktopWindow: View {
       switch sheet {
       case .pair(let link):
         DesktopPairSheet(link: link) { value in
-          state.sheet = nil
-          Task {
-            await workspace.enroll(value)
-            if let error = workspace.pairing.pairingError {
-              workspace.pairing.pairingError = nil
-              state.pairingFailed(error)
-            }
-          }
+          let error = await workspace.enroll(value)
+          if error == nil { state.sheet = nil }
+          return error
         }
       case .command(let row, let line):
         DesktopCommandSheet(row: row, initialLine: line) { argv in
-          state.sheet = nil
-          state.change(.launch, row: row, arguments: argv)
+          let error = await state.changeRun(.launch, row: row, arguments: argv)
+          if error == nil { state.sheet = nil }
+          return error
         }
       }
     }
@@ -164,20 +167,20 @@ private struct DesktopWindow: View {
       if item.running && !actions.revoked {
         ToolbarItemGroup {
           if actions.managed {
-            Button("Restart", systemImage: "arrow.counterclockwise") { actions.perform(.restart) }
-            Button("Stop", systemImage: "stop") { actions.perform(.stop) }
+            Button("Restart", systemImage: "arrow.counterclockwise") { actions.perform(.restart) }.disabled(busy)
+            Button("Stop", systemImage: "stop") { actions.perform(.stop) }.disabled(busy)
             if item.editable == true { editArguments }
           }
           if item.Mode == "pipe" {
             Button("Send EOF", systemImage: "text.append") { actions.perform(.eof) }
-              .disabled(!connection.attached).accessibilityIdentifier("session-send-eof")
+              .disabled(!actions.canSendEOF).accessibilityIdentifier("session-send-eof")
           }
         }
       }
       if !item.running && actions.managed && !actions.revoked {
         ToolbarItem {
           Button("Start", systemImage: "play.fill") { actions.perform(.start) }
-            .labelStyle(.titleAndIcon).buttonStyle(.borderedProminent)
+            .labelStyle(.titleAndIcon).buttonStyle(.borderedProminent).disabled(busy)
         }
         if item.editable == true { ToolbarItem { editArguments } }
       } else if !actions.managed && !actions.revoked {
@@ -188,13 +191,13 @@ private struct DesktopWindow: View {
           .sharedBackgroundVisibility(.hidden)
       }
       if actions.reconnect {
-        ToolbarItem { Button("Reconnect", systemImage: "arrow.clockwise") { actions.perform(.reconnect) } }
+        ToolbarItem { Button("Reconnect", systemImage: "arrow.clockwise") { actions.perform(.reconnect) }.disabled(busy) }
       }
       ToolbarSpacer(.fixed)
       ToolbarItemGroup {
         if actions.finder {
           Button("Show in Finder", systemImage: "folder") { actions.perform(.finder) }
-            .accessibilityIdentifier("session-show-finder")
+            .disabled(busy).accessibilityIdentifier("session-show-finder")
         }
         Toggle("Ports", systemImage: "sidebar.right", isOn: $state.ports)
           .accessibilityIdentifier("session-ports").help("Show or hide port forwarding")
@@ -208,6 +211,6 @@ private struct DesktopWindow: View {
   }
   private var editArguments: some View {
     Button("Edit Arguments…", systemImage: "pencil") { actions.perform(.edit) }
-      .accessibilityIdentifier("session-edit-arguments")
+      .disabled(busy).accessibilityIdentifier("session-edit-arguments")
   }
 }

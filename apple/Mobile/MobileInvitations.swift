@@ -20,47 +20,50 @@ struct InvitationPasteButton: View {
   enum Page { case review, scan }
   @Published var page: Page?
   @Published var link = ""
-  private(set) var confirmed: String?
+  @Published var submitting = false
+  @Published var submissionError: String?
 
   func add(_ value: String = "") {
+    guard !submitting else { return }
+    submissionError = nil
     link = value
     page = .review
   }
-  func scan() { page = .scan }
+  func scan() { if !submitting { page = .scan } }
   @discardableResult func scanned(_ value: String) -> Bool {
+    guard !submitting else { return false }
     let info = Core.inspect(value)
     guard info.Error == nil, info.Address != nil, info.Pin != nil else { return false }
     add(value)
     return true
-  }
-  func accept() {
-    confirmed = link.trimmingCharacters(in: .whitespacesAndNewlines)
-    page = nil
-  }
-  func takeConfirmation() -> String? {
-    defer {
-      confirmed = nil
-      if page == nil { link = "" }
-    }
-    return confirmed
   }
 }
 
 struct MobileInvitationPresentation: ViewModifier {
   @ObservedObject var flow: MobileInvitations
   @ObservedObject var connection: Connection
-  let enroll: (String) async -> Void
+  let enroll: (String) async -> String?
 
   func body(content: Content) -> some View {
     content.onOpenURL { url in
-      guard url.scheme == "clistream" else { return }
+      guard url.scheme == "clistream", !flow.submitting else { return }
       if !flow.scanned(url.absoluteString) { connection.pairingError = "Invalid invitation" }
     }
     .sheet(
-      isPresented: Binding(get: { flow.page != nil }, set: { if !$0 { flow.page = nil } }),
-      onDismiss: { if let link = flow.takeConfirmation() { Task { await enroll(link) } } }
+      isPresented: Binding(get: { flow.page != nil }, set: { if !$0 && !flow.submitting { flow.page = nil } })
     ) {
-      MobileInvitationSheet(flow: flow)
+      MobileInvitationSheet(flow: flow) {
+        guard !flow.submitting else { return }
+        let value = flow.link.trimmingCharacters(in: .whitespacesAndNewlines)
+        flow.submitting = true
+        flow.submissionError = nil
+        Task {
+          let error = await enroll(value)
+          flow.submitting = false
+          flow.submissionError = error
+          if error == nil { flow.page = nil; flow.link = "" }
+        }
+      }.interactiveDismissDisabled(flow.submitting)
     }
     .alert(
       "Couldn’t Pair This Device",
@@ -79,6 +82,7 @@ struct MobileInvitationPresentation: ViewModifier {
 
 private struct MobileInvitationSheet: View {
   @ObservedObject var flow: MobileInvitations
+  let accept: () -> Void
   var body: some View {
     NavigationStack {
       if flow.page == .scan {
@@ -86,6 +90,8 @@ private struct MobileInvitationSheet: View {
       } else {
         let info = Core.inspect(flow.link.trimmingCharacters(in: .whitespacesAndNewlines))
         Form {
+          if flow.submitting { ActionProgress("Pairing…") }
+          if let error = flow.submissionError { Text(error).foregroundStyle(.red).accessibilityIdentifier("pairing-submission-error") }
           Section {
             if info.Error == nil, info.Address != nil, info.Pin != nil {
               Text(flow.link.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -125,15 +131,15 @@ private struct MobileInvitationSheet: View {
           .toolbar {
             ToolbarItem(placement: .cancellationAction) { close }
             ToolbarItem(placement: .confirmationAction) {
-              Button("Pair", systemImage: "checkmark", action: flow.accept)
+              Button("Pair", systemImage: "checkmark", action: accept)
                 .labelStyle(.iconOnly).disabled(
-                  info.Address == nil || info.Pin == nil || info.Error != nil
+                  flow.submitting || info.Address == nil || info.Pin == nil || info.Error != nil
                 )
                 .accessibilityIdentifier("workspace-confirm")
             }
           }
       }
-    }.presentationDetents([.large]).presentationDragIndicator(.visible)
+    }.disabled(flow.submitting).presentationDetents([.large]).presentationDragIndicator(.visible)
   }
   private var close: some View {
     Button("Close", systemImage: "xmark") { flow.page = nil }

@@ -200,6 +200,21 @@ final class NativeSessionTests: XCTestCase {
       XCTAssertTrue(field.waitForExistence(timeout: 12))
     #endif
   }
+  @MainActor func testRestartProgressClearsWhileTheReplacementRuns() async throws {
+    let app = try await openPipe(launchArguments: ["--ui-test-slow-restart"])
+    expectOutput("preview-ready", in: app)
+    action("Restart", app)
+    let restarting = app.descendants(matching: .any).matching(
+      NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "action-progress", "Restarting")).firstMatch
+    XCTAssertTrue(restarting.waitForExistence(timeout: 8))
+    #if os(macOS)
+      XCTAssertFalse(app.buttons["Restart"].firstMatch.isEnabled)
+      app.typeKey("r", modifierFlags: .command)
+    #endif
+    XCTAssertTrue(restarting.waitForNonExistence(timeout: 30))
+    expectOutput("preview-ready", in: app)
+  }
+
   @MainActor func testManagedLifecycle() async throws {
     let app = try await openPipe()
     action("Stop", app)
@@ -840,12 +855,14 @@ final class NativeSessionTests: XCTestCase {
   }
 
   @MainActor func openPipe(
-    terminal: Bool = false, eof: Bool = false, capturePairing: Bool = false
+    terminal: Bool = false, eof: Bool = false, capturePairing: Bool = false,
+    launchArguments: [String] = []
   ) async throws
     -> XCUIApplication
   {
     continueAfterFailure = false
     let app = XCUIApplication()
+    app.launchArguments += launchArguments
     let id = try XCTUnwrap(
       ProcessInfo.processInfo.environment[
         terminal ? "CLISTREAM_PTY_ID" : (eof ? "CLISTREAM_EOF_ID" : "CLISTREAM_PIPE_ID")])

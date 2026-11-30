@@ -46,6 +46,11 @@ final class Connection: ObservableObject {
   @Published var status = ""
   @Published var forwarding = [String: String]()
   @Published private(set) var changingForwards = Set<String>()
+  @Published private(set) var attachmentProgress: String?
+  @Published private(set) var renderID = UUID()
+  @Published private(set) var eofPending = false
+  @Published private(set) var eofSent = false
+  @Published private(set) var forwardErrors: [String: String] = [:]
   @Published var stdout = Data()
   private(set) var renderer: (any TerminalRenderer)?
   private var refreshTicket = UUID()
@@ -140,6 +145,10 @@ final class Connection: ObservableObject {
     let closing = [handle].compactMap { $0 } + Array(forwards.values)
     handle = nil
     latency = nil
+    attachmentProgress = nil
+    eofPending = false
+    eofSent = false
+    forwardErrors.removeAll()
     selected = nil
     forwards.removeAll()
     forwarding.removeAll()
@@ -154,15 +163,18 @@ final class Connection: ObservableObject {
     }
   }
 
-  func attach(_ item: SessionInfo) async {
-    leave()
+  func attach(_ item: SessionInfo, waitForStream: Bool = true) async {
+    guard attachmentProgress == nil else { return }
     guard item.running else {
+      leave()
       selected = item
       status = "Stopped"
       let ticket = generation
       if item.hasResult == true {
+        attachmentProgress = "Loading final output…"
         let result = await manage(.result, item: item)
         guard generation == ticket else { return }
+        attachmentProgress = nil
         stdout = result.Data ?? Data()
         status =
           result.Exit.map { "Process exited with status " + String($0) } ?? result.Error ?? status
@@ -170,86 +182,108 @@ final class Connection: ObservableObject {
       return
     }
     let ticket = generation
+    attachmentProgress = "Connecting to session…"
     do {
       let r = await Core.request([
         "Op": readOnly ? "preview" : "attach", "Dir": try directory, "ID": item.ID,
       ])
-      guard let key = r.Handle else {
-        if ticket == generation {
-          selected = item
-          status = r.Error ?? "Attach failed"
-        }
-        return
-      }
       guard ticket == generation else {
-        _ = await Core.request(["Op": "close", "Handle": key])
+        if let key = r.Handle { _ = await Core.request(["Op": "close", "Handle": key]) }
         return
       }
-      handle = key
+      guard let key = r.Handle else {
+        attachmentProgress = nil
+        if selected == nil { selected = item }
+        status = r.Error ?? "Attach failed"
+        return
+      }
+      // Keep the last render visible while dialing. A successful attach
+      // replaces it with the new stream and its replay.
+      leave()
+      let streamTicket = generation
+      renderID = streamTicket
       selected = item
-      status = ""
-      var childExited = false
-      while handle == key {
-        let event = await Core.request(["Op": "next", "Handle": key])
-        guard handle == key else { return }
-        if let error = event.Error {
-          status = error
-          break
-        }
-        if let exit = event.Exit {
-          childExited = true
-          status = "Process exited with status \(exit)"
-          break
-        }
-        if let data = event.Data {
-          var bytes = data
-          if item.Mode == "pipe" {
-            bytes = Data()
-            for byte in data {
-              if byte == 10 { bytes.append(13) }
-              bytes.append(byte)
-            }
+      handle = key
+      if waitForStream {
+        await readStream(key, item: item, ticket: streamTicket)
+      } else {
+        Task { await readStream(key, item: item, ticket: streamTicket) }
+      }
+    } catch {
+      guard ticket == generation else { return }
+      attachmentProgress = nil
+      if selected == nil { selected = item }
+      status = error.localizedDescription
+    }
+  }
+
+  private func readStream(_ key: String, item: SessionInfo, ticket: UUID) async {
+    var childExited = false
+    while handle == key {
+      let event = await Core.request(["Op": "next", "Handle": key])
+      guard handle == key else { return }
+      if let error = event.Error {
+        status = error
+        break
+      }
+      if let exit = event.Exit {
+        childExited = true
+        status = "Process exited with status \(exit)"
+        break
+      }
+      if let data = event.Data {
+        var bytes = data
+        if item.Mode == "pipe" {
+          bytes = Data()
+          for byte in data {
+            if byte == 10 { bytes.append(13) }
+            bytes.append(byte)
           }
-          if let renderer { renderer.receive(bytes) }
-          else {
-            pending.append(bytes)
-            pending = pending.suffix(1024 * 1024)
-          }
+        }
+        if let renderer { renderer.receive(bytes) }
+        else {
+          pending.append(bytes)
+          pending = pending.suffix(1024 * 1024)
         }
       }
-      if handle == key {
-        let finalStatus = status
-        let closing = Array(forwards.values) + [key]
-        handle = nil
-        forwards.removeAll()
-        forwarding.removeAll()
-        for id in closing { _ = await Core.request(["Op": "close", "Handle": id]) }
+    }
+    if handle == key {
+      let finalStatus = status
+      let closing = Array(forwards.values) + [key]
+      handle = nil
+      eofPending = false
+      changingForwards.removeAll()
+      forwards.removeAll()
+      forwarding.removeAll()
+      for id in closing { _ = await Core.request(["Op": "close", "Handle": id]) }
+      guard ticket == generation else { return }
+      // The child sends its exit on the output stream before the supervisor
+      // publishes its next revision to the broker.
+      let deadline = ContinuousClock.now + .seconds(6)
+      repeat {
         guard ticket == generation else { return }
-        // The child sends its exit on the output stream before the supervisor
-        // publishes its next revision to the broker.
-        let deadline = ContinuousClock.now + .seconds(6)
-        repeat {
-          guard ticket == generation else { return }
-          await refresh()
-          guard ticket == generation else { return }
-          guard childExited, listError.isEmpty, (item.revision ?? 0) > 0,
-            sessions.contains(where: { $0.id == item.id && $0.ID == item.ID }),
-            ContinuousClock.now < deadline
-          else { break }
-          try? await Task.sleep(for: .milliseconds(150))
-        } while !Task.isCancelled
+        await refresh()
         guard ticket == generation else { return }
-        if let current = sessions.first(where: { $0.id == item.id }), !current.running {
-          selected = current
-          if current.hasResult == true {
-            let result = await manage(.result, item: current)
-            guard ticket == generation else { return }
-            if let data = result.Data { stdout = data }
-          }
+        guard childExited, listError.isEmpty, (item.revision ?? 0) > 0,
+          sessions.contains(where: { $0.id == item.id && $0.ID == item.ID }),
+          ContinuousClock.now < deadline
+        else { break }
+        try? await Task.sleep(for: .milliseconds(150))
+      } while !Task.isCancelled
+      guard ticket == generation else { return }
+      if let current = sessions.first(where: { $0.id == item.id }), !current.running {
+        selected = current
+        if current.hasResult == true {
+          attachmentProgress = "Loading final output…"
+          let result = await manage(.result, item: current)
+          guard ticket == generation else { return }
+          attachmentProgress = nil
+          if let data = result.Data { stdout = data }
+          if let error = result.Error { status = error; return }
         }
-        status = finalStatus
       }
-    } catch { status = error.localizedDescription }
+      status = finalStatus
+    }
   }
 
   func manage(_ action: SessionAction, item: SessionInfo, command: [Data]? = nil) async -> Reply {
@@ -282,8 +316,8 @@ final class Connection: ObservableObject {
       status = "The supervisor changed again. Reconnect to its current run."
       return status
     }
-    await attach(current)
-    return nil
+    await attach(current, waitForStream: false)
+    return current.running && !attached && !status.isEmpty ? status : nil
   }
 
   func reconnect(_ item: SessionInfo) async {
@@ -294,7 +328,7 @@ final class Connection: ObservableObject {
       status = listError.isEmpty ? "This supervisor is unavailable." : listError
       return
     }
-    await attach(current)
+    await attach(current, waitForStream: false)
   }
 
   func install(_ view: any TerminalRenderer) {
@@ -307,22 +341,40 @@ final class Connection: ObservableObject {
 
   func send(_ input: TerminalInput) {
     guard !readOnly, let key = handle else { return }
+    let isEOF: Bool
+    if case .eof = input {
+      guard !eofPending, !eofSent else { return }
+      eofPending = true
+      isEOF = true
+    } else { isEOF = false }
     let request = input.fields(handle: key)
     inputQueue.async {
       let r = Core.call(request)
-      if let error = r.Error {
-        Task { @MainActor in if self.handle == key { self.status = error } }
+      guard isEOF || r.Error != nil else { return }
+      Task { @MainActor in
+        guard self.handle == key else { return }
+        if isEOF {
+          self.eofPending = false
+          self.eofSent = r.Error == nil
+        }
+        if let error = r.Error { self.status = error }
       }
     }
   }
 
   func setForward(_ name: String, enabled: Bool, item: SessionInfo) async {
     guard attached, enabled != (forwards[name] != nil), changingForwards.insert(name).inserted else { return }
+    forwardErrors.removeValue(forKey: name)
     let ticket = generation
     defer { if ticket == generation { changingForwards.remove(name) } }
-    if !enabled, let key = forwards.removeValue(forKey: name) {
-      forwarding.removeValue(forKey: name)
-      _ = await Core.request(["Op": "close", "Handle": key])
+    if !enabled, let key = forwards[name] {
+      let reply = await Core.request(["Op": "close", "Handle": key])
+      guard ticket == generation else { return }
+      if let error = reply.Error { forwardErrors[name] = error }
+      else {
+        forwards.removeValue(forKey: name)
+        forwarding.removeValue(forKey: name)
+      }
       return
     }
     do {
@@ -337,8 +389,8 @@ final class Connection: ObservableObject {
         forwards[name] = key
         forwarding[name] = address
       } else if ticket == generation {
-        status = r.Error ?? "Forward failed"
+        forwardErrors[name] = r.Error ?? "Forward failed"
       }
-    } catch { if ticket == generation { status = error.localizedDescription } }
+    } catch { if ticket == generation { forwardErrors[name] = error.localizedDescription } }
   }
 }

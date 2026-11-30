@@ -38,7 +38,7 @@ struct DesktopServerHeader: View {
       }
       .contextMenu {
         Button("Rename…") { state.rename(server, in: group) }
-        Button("Reconnect") { workspace.retry(server) }
+        Button("Reconnect") { workspace.retry(server) }.disabled(workspace.serverWork[server.id] != nil)
         Divider()
         desktopMenuButton("Remove Server…", symbol: "trash") { state.alert = .remove(server) }
       }

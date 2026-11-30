@@ -25,11 +25,13 @@ private struct DesktopFormSheet<Fields: View>: View {
 }
 
 struct DesktopPairSheet: View {
-  let confirm: (String) -> Void
+  let confirm: (String) async -> String?
+  @State private var submitting = false
+  @State private var submissionError: String?
   @State private var link: String
   @State private var inspected: Reply
   @FocusState private var focused: Bool
-  init(link: String, confirm: @escaping (String) -> Void) {
+  init(link: String, confirm: @escaping (String) async -> String?) {
     _link = State(initialValue: link)
     _inspected = State(initialValue: Core.inspect(link))
     self.confirm = confirm
@@ -40,9 +42,14 @@ struct DesktopPairSheet: View {
       message: valid ? "Check the server before pairing. This device can then control every CLI on it."
         : "Paste the invitation from clistreamd. An invitation lasts three minutes unless its server made it longer.",
       action: "Pair", enabled: valid, submit: {
-        guard valid else { return }
-        confirm(link.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard valid, !submitting else { return }
+        let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        submitting = true
+        submissionError = nil
+        Task { submissionError = await confirm(value); submitting = false }
       }) {
+      if submitting { ActionProgress("Pairing…") }
+      if let submissionError { Text(submissionError).foregroundStyle(.red).accessibilityIdentifier("pairing-submission-error") }
       TextField("Invitation", text: $link, prompt: Text("clistream://host/?token=…"))
         .font(.system(.body, design: .monospaced)).focused($focused).accessibilityIdentifier("pairing-link")
       if valid, let address = inspected.Address, let pin = inspected.Pin {
@@ -53,6 +60,7 @@ struct DesktopPairSheet: View {
         }
       }
     }
+    .disabled(submitting).interactiveDismissDisabled(submitting)
     .onAppear { focused = !valid }
     .onChange(of: link) { _, value in inspected = Core.inspect(value.trimmingCharacters(in: .whitespacesAndNewlines)) }
   }
@@ -60,10 +68,12 @@ struct DesktopPairSheet: View {
 
 struct DesktopCommandSheet: View {
   let row: WorkspaceSession
-  let submit: ([Data]) -> Void
+  let submit: ([Data]) async -> String?
+  @State private var submitting = false
+  @State private var submissionError: String?
   @State private var line: String
   @State private var parsed: Reply
-  init(row: WorkspaceSession, initialLine: String, submit: @escaping ([Data]) -> Void) {
+  init(row: WorkspaceSession, initialLine: String, submit: @escaping ([Data]) async -> String?) {
     self.row = row
     self.submit = submit
     _line = State(initialValue: initialLine)
@@ -74,6 +84,8 @@ struct DesktopCommandSheet: View {
     DesktopFormSheet(title: "Edit Arguments for “" + row.item.Name + "”",
       message: row.item.running ? "Saving restarts “\(row.item.Name)” for everyone connected." : "Saving starts “\(row.item.Name)” with this command.",
       action: action, enabled: parsed.Command != nil, submit: launch) {
+      if submitting { ProgressView(row.item.running ? "Restarting…" : "Starting…") }
+      if let submissionError { Text(submissionError).foregroundStyle(.red) }
       LabeledContent("Command") {
         VStack(alignment: .leading) {
           CommandField(line: $line, submit: launch).frame(minHeight: 24)
@@ -82,9 +94,13 @@ struct DesktopCommandSheet: View {
         }
       }
     }
+    .disabled(submitting).interactiveDismissDisabled(submitting)
     .onChange(of: line) { _, value in parsed = Core.call(["Op": "parse-command", "Line": value]) }
   }
   private func launch() {
-    if let args = Core.call(["Op": "parse-command", "Line": line]).Command { submit(args) }
+    guard !submitting, let args = Core.call(["Op": "parse-command", "Line": line]).Command else { return }
+    submitting = true
+    submissionError = nil
+    Task { submissionError = await submit(args); submitting = false }
   }
 }

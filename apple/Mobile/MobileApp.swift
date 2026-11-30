@@ -63,8 +63,7 @@ struct BrowserView: View {
         flow: invitations, connection: workspace.pairing,
         enroll: { link in
           let previousServers = Set(workspace.profiles.map(\.id))
-          await workspace.enroll(link)
-          guard workspace.pairing.pairingError == nil else { return }
+          if let error = await workspace.enroll(link) { return error }
           let addedServer = workspace.profiles.contains { !previousServers.contains($0.id) }
           if selected == nil || addedServer {
             if addedServer {
@@ -74,6 +73,7 @@ struct BrowserView: View {
             visibility = .all
             column = .sidebar
           }
+          return nil
         })
     )
     .modifier(MobileLifecyclePresentation(actions: actions, workspace: workspace))

@@ -31,10 +31,12 @@ struct MobileFormSheet<Fields: View>: View {
 
 struct CommandSheet: View {
   let draft: MobileLifecycle.Draft
-  let submit: ([Data]) -> Void
+  let submit: ([Data]) async -> String?
+  @State private var submitting = false
+  @State private var submissionError: String?
   @Environment(\.dismiss) private var dismiss
   @State private var line: String
-  init(draft: MobileLifecycle.Draft, submit: @escaping ([Data]) -> Void) {
+  init(draft: MobileLifecycle.Draft, submit: @escaping ([Data]) async -> String?) {
     self.draft = draft
     self.submit = submit
     _line = State(initialValue: draft.line)
@@ -48,6 +50,8 @@ struct CommandSheet: View {
       title: "Edit Arguments", confirmation: action,
       enabled: parsed.Command != nil, cancel: { dismiss() }, confirm: launch
     ) {
+      if submitting { ProgressView(draft.row.item.running ? "Restarting…" : "Starting…") }
+      if let submissionError { Text(submissionError).foregroundStyle(.red) }
       Section {
         CommandField(line: $line, submit: launch).frame(minHeight: 32)
         if let error = parsed.Error { Text(error).foregroundStyle(.red) }
@@ -59,10 +63,16 @@ struct CommandSheet: View {
             ? "Quote arguments that contain spaces. Use \"\" for an empty argument. Saving restarts “\(item.Name)” for everyone connected."
             : "Quote arguments that contain spaces. Use \"\" for an empty argument.")
       }
-    }
+    }.disabled(submitting).interactiveDismissDisabled(submitting)
   }
   private func launch() {
-    if let command = Core.call(["Op": "parse-command", "Line": line]).Command { submit(command) }
+    guard !submitting, let command = Core.call(["Op": "parse-command", "Line": line]).Command else { return }
+    submitting = true
+    submissionError = nil
+    Task {
+      submissionError = await submit(command)
+      submitting = false
+    }
   }
 }
 
@@ -124,7 +134,13 @@ struct PortsPresentation: ViewModifier {
             }
           }.disabled(!connection.attached || connection.changingForwards.contains(name))
             .accessibilityIdentifier("forward-" + name)
-          if let address = connection.forwarding[name] {
+          if connection.changingForwards.contains(name) {
+            ActionProgress(connection.forwarding[name] == nil ? "Opening forward…" : "Closing forward…")
+          }
+          if let error = connection.forwardErrors[name] {
+            Text(error).font(.caption).foregroundStyle(.red)
+          }
+          if let address = connection.forwarding[name], !connection.changingForwards.contains(name) {
             HStack {
               Text(address).font(.system(.body, design: .monospaced))
                 .textSelection(.enabled).accessibilityIdentifier("forward-address-" + name)

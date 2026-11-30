@@ -41,6 +41,8 @@ For F2 and F3, pairing through either Go CLI must let the other reconnect on the
 
 For F2, F3, F8 and F10, verify the visible signed invitation and explicit pairing confirmation, immediate native run controls with saved arguments, separate command editing, and browser opening only for enabled TCP forwards.
 
+For F10, delayed native requests identify the action in progress and prevent duplicate clicks or conflicting commands for that target. Verify that a rejected enrollment or command preserves the draft and that unrelated sessions remain usable.
+
 For F10, every user-facing action offered on iPhone or iPad must work by touch alone. Verify the complete workflows on both simulators using the onscreen keyboard and the visible controls. [Touch-only interaction requirements](apple-client-design.md#touch-only-operation-on-iphone-and-ipad)
 
 ### Session folder selection

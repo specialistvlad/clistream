@@ -20,6 +20,8 @@ The November 20 managed-terminal run records the Go suites on both operating sys
 
 ## Engineering checks
 
+Native action feedback adds a delayed enrollment rejection check, a per-session duplicate-action test, and an attachment readiness assertion against the forwarding fixture. See the verification record for hosted results.
+
 The November 24 Apple cases cover immediate run actions in the toolbar, Mac context menu and mobile swipe actions, separate command review, and the TCP Open control. See the verification record for execution status.
 
 The Mac redesign adds `testDesktopSearchAndCommands`, `testKeyWindowMenuCommands` and `testPasteInvitationAndRemoveServer` to F2 and F10. They exercise the shipping menu bar, clicked-row targeting, search, rename cancellation, pairing review, and removal across relaunch. The gallery check requires native sheets, alerts and menus in both appearances.

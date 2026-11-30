@@ -2,6 +2,8 @@
 
 CLIStream has a dedicated macOS application and a universal iPhone and iPad application. Both target OS 27. Build with Xcode 27.1 or later for iPhone Duo. The supervisor runs on the computer that owns the program. Its server can run on another Mac or Linux machine and route sessions from several hosts.
 
+While a request is pending, the Apple apps name the action in the affected sheet, server row, terminal or Ports panel. Pairing and edited commands keep their input visible on failure. Conflicting actions for an in-flight session are unavailable until the request finishes. Other servers and sessions stay usable.
+
 ## Where to change the interface
 
 `apple/Desktop` owns AppKit window tabbing and the Finder-style browser. `apple/Mobile` owns compact and split-view navigation. Each platform owns its navigation, toolbar and sheets. The code in `apple/App` provides command-field editing, SwiftTerm rendering and a `Connection` scoped to a server and supervisor. Each connection owns its terminal renderer, stream and port forwards. Closing one tab releases only that tab’s resources.

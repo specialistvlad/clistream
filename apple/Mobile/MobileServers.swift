@@ -108,7 +108,9 @@ struct MobileServers: View {
           let rows = matches.filter { $0.server.id == server.id }
           if query.isEmpty || !rows.isEmpty {
             Section(isExpanded: expanded([server.id])) {
-              if let error = workspace.errors[server.id], !error.isEmpty {
+              if let message = workspace.serverWork[server.id] {
+                ActionProgress(message)
+              } else if let error = workspace.errors[server.id], !error.isEmpty {
                 let layout = textSize.isAccessibilitySize
                   ? AnyLayout(VStackLayout(alignment: .leading))
                   : AnyLayout(HStackLayout())
@@ -120,6 +122,8 @@ struct MobileServers: View {
                     Text("Retry").font(.system(size: connectionLabelSize)).fixedSize()
                   }.buttonStyle(.borderless).accessibilityIdentifier("retry-server")
                 }
+              } else if workspace.rows[server.id]?.isEmpty == true {
+                Text("No active sessions").foregroundStyle(.secondary)
               }
               if flat {
                 ForEach(rows) { leaf($0, detail: $0.item.Host) }
@@ -164,6 +168,15 @@ struct MobileServers: View {
         }
       }
     }.accessibilityIdentifier("workspace-servers-list")
+      .safeAreaInset(edge: .bottom) {
+        if grouping != "Server" {
+          ForEach(workspace.profiles.filter { workspace.serverWork[$0.id] != nil }) { server in
+            if let message = workspace.serverWork[server.id] {
+              ActionProgress(server.name + ": " + message).padding(4)
+            }
+          }
+        }
+      }
   }
 
   @ViewBuilder private var serverButtons: some View {
@@ -248,18 +261,19 @@ struct MobileServers: View {
   private func leaf(_ row: WorkspaceSession, detail: String = "") -> some View {
     Group {
       if regular {
-        NavigationLink(value: row.id) { sessionLabel(row.item, detail: detail) }
+        NavigationLink(value: row.id) { sessionLabel(row, detail: detail) }
       } else {
         Button {
           activate(row)
         } label: {
-          sessionLabel(row.item, detail: detail)
+          sessionLabel(row, detail: detail)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
       }
     }.accessibilityIdentifier("session-" + row.item.id)
       .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-        if (row.item.revision ?? 0) > 0 && !workspace.revoked(row.server) {
+        if (row.item.revision ?? 0) > 0 && !workspace.revoked(row.server),
+          workspace.sessionWork[row.id] == nil, workspace.existingTerminal(row)?.attachmentProgress == nil {
           if row.item.running {
             Button("Stop", systemImage: "stop.fill", role: .destructive) {
               Task { await actions.perform(.stop, row, in: workspace) }
@@ -275,7 +289,8 @@ struct MobileServers: View {
       }
   }
 
-  private func sessionLabel(_ item: SessionInfo, detail: String) -> some View {
+  private func sessionLabel(_ row: WorkspaceSession, detail: String) -> some View {
+    let item = row.item
     let caption = if !item.running {
       item.exitCode.map { "Exit \($0)" } ?? "Stopped"
     } else if (item.revision ?? 0) == 0 {
@@ -287,7 +302,8 @@ struct MobileServers: View {
       Image(systemName: "terminal").foregroundStyle(item.running ? Color.accentColor : .secondary)
       Text(item.Name)
       Spacer()
-      if !caption.isEmpty { Text(caption).font(.caption).foregroundStyle(.secondary) }
+      if let message = workspace.sessionWork[row.id] { ActionProgress(message) }
+      else if !caption.isEmpty { Text(caption).font(.caption).foregroundStyle(.secondary) }
       if !regular {
         Image(systemName: "chevron.right")
           .font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)

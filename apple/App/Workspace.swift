@@ -32,6 +32,21 @@ struct WorkspaceSession: Identifiable {
     // can update the labels without rebuilding an open menu.
     private(set) var samples = [String: Int64]()
   #endif
+  @Published private(set) var sessionWork: [String: String] = [:]
+  @Published private(set) var serverWork: [String: String] = [:]
+  @Published private(set) var pairingServers: Set<String> = []
+  #if os(macOS)
+    @Published var openingSessions = Set<String>()
+  #endif
+
+  func begin(_ message: String, for row: WorkspaceSession) -> Bool {
+    guard sessionWork[row.id] == nil else { return false }
+    sessionWork[row.id] = message
+    return true
+  }
+  func finish(_ row: WorkspaceSession) { sessionWork.removeValue(forKey: row.id) }
+
+  private var probes: [String: UUID] = [:]
   private var watchers = [String: Task<Void, Never>]()
   private var terminals = [String: Connection]()
   var sessions: [WorkspaceSession] {
@@ -58,6 +73,7 @@ struct WorkspaceSession: Identifiable {
           id: saved.Pin, address: saved.Address, directory: url.path,
           name: UserDefaults.standard.string(forKey: "server-name-" + saved.Pin) ?? saved.Address)
         profiles.append(profile)
+        serverWork[profile.id] = "Finding sessions…"
         watch(profile)
       }
       if let recent = UserDefaults.standard.string(forKey: "last-paired-server"),
@@ -76,13 +92,19 @@ struct WorkspaceSession: Identifiable {
     UserDefaults.standard.set(name, forKey: "server-name-" + profile.id)
     updateFinder()
   }
-  func enroll(_ link: String) async {
-    pairing.pairingError = nil
+  @discardableResult func enroll(_ link: String) async -> String? {
     let info = Core.inspect(link)
-    guard let pin = info.Pin, pin.count == 64, pin.allSatisfy(\.isHexDigit) else {
-      pairing.pairingError = info.Error ?? "Invalid server invitation"
-      return
+    guard info.Error == nil, let address = info.Address,
+      let pin = info.Pin, pin.count == 64, pin.allSatisfy(\.isHexDigit) else {
+      return info.Error ?? "Invalid server invitation"
     }
+    guard pairingServers.insert(pin).inserted else { return "Pairing is already in progress for this server." }
+    defer { pairingServers.remove(pin) }
+    #if DEBUG
+      if CommandLine.arguments.contains("--ui-test-slow-pairing") {
+        try? await Task.sleep(for: .seconds(3))
+      }
+    #endif
     do {
       load()
       let dir =
@@ -90,32 +112,44 @@ struct WorkspaceSession: Identifiable {
         + pin
       let reply = await Core.request(["Op": "pair", "Dir": dir, "Link": link])
       if let error = reply.Error {
-        pairing.pairingError = error + ". Request a fresh invitation from the running server."
-        return
+        return error
       }
       load()
-      if let index = profiles.firstIndex(where: { $0.id == pin }), let address = info.Address {
-        let old = profiles[index]
-        profiles.remove(at: index)
-        let updated = ServerProfile(
-          id: pin, address: address, directory: old.directory,
-          name: UserDefaults.standard.string(forKey: "server-name-" + pin) ?? address)
-        profiles.insert(updated, at: 0)
-        UserDefaults.standard.set(pin, forKey: "last-paired-server")
-        watch(updated, resumeAttachments: true)
-        updateFinder()
+      guard let index = profiles.firstIndex(where: { $0.id == pin }) else {
+        return "The server accepted the invitation, but its saved profile could not be loaded."
       }
-    } catch { pairing.pairingError = error.localizedDescription }
+      let old = profiles.remove(at: index)
+      let updated = ServerProfile(
+        id: pin, address: address, directory: old.directory,
+        name: UserDefaults.standard.string(forKey: "server-name-" + pin) ?? address)
+      profiles.insert(updated, at: 0)
+      UserDefaults.standard.set(pin, forKey: "last-paired-server")
+      watch(updated, resumeAttachments: true)
+      updateFinder()
+      return nil
+    } catch { return error.localizedDescription }
   }
-  func retry(_ profile: ServerProfile) { watch(profile) }
+  func retry(_ profile: ServerProfile) {
+    guard serverWork[profile.id] == nil else { return }
+    serverWork[profile.id] = "Reconnecting…"
+    if probes[profile.id] == nil { watch(profile) }
+  }
+  func refreshAfterAction(_ profile: ServerProfile) {
+    if profiles.contains(where: { $0.id == profile.id }),
+      probes[profile.id] == nil, serverWork[profile.id] == nil { watch(profile) }
+  }
   private func watch(_ profile: ServerProfile, resumeAttachments: Bool = false) {
     watchers[profile.id]?.cancel()
     watchers[profile.id] = Task { [weak self] in
       let connection = Connection(profile: profile.directory)
       var resume = resumeAttachments
       while !Task.isCancelled {
+        let ticket = UUID()
+        self?.probes[profile.id] = ticket
         await connection.refresh()
+        if self?.probes[profile.id] == ticket { self?.probes.removeValue(forKey: profile.id) }
         guard !Task.isCancelled else { return }
+        if self?.serverWork[profile.id] != nil { self?.serverWork.removeValue(forKey: profile.id) }
         self?.receive(connection, from: profile, resumeAttachments: resume)
         if connection.listError.isEmpty { resume = false }
         try? await Task.sleep(for: .seconds(2))
@@ -183,6 +217,8 @@ struct WorkspaceSession: Identifiable {
         if fm.fileExists(atPath: directory.path) { try fm.removeItem(at: directory) }
       }
       watchers.removeValue(forKey: profile.id)?.cancel()
+      serverWork.removeValue(forKey: profile.id)
+      probes.removeValue(forKey: profile.id)
       for id in Array(terminals.keys) where id.hasPrefix(profile.id + "/") { detach(id) }
       profiles.removeAll { $0.id == profile.id }
       rows.removeValue(forKey: profile.id)
@@ -206,7 +242,7 @@ struct WorkspaceSession: Identifiable {
   }
   func activate(_ row: WorkspaceSession) {
     let current = terminal(row)
-    if let previous = current.selected,
+    if current.attachmentProgress == nil, sessionWork[row.id] == nil, let previous = current.selected,
       previous.ID != row.item.ID || (row.item.running && !current.attached)
     {
       Task { await current.attach(row.item) }

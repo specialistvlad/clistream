@@ -39,6 +39,9 @@ struct DesktopSidebar: View {
             Section(isExpanded: expanded(["Server", server.id])) {
               let offline = !(workspace.errors[server.id] ?? "").isEmpty
               if offline { unavailable(server) }
+              if !offline && workspace.serverWork[server.id] == nil && workspace.rows[server.id]?.isEmpty == true {
+                Text("No active sessions").foregroundStyle(.secondary)
+              }
               if !offline || workspace.revoked(server) {
                 if flat { leaves(rows, detail: { $0.item.Host }) }
                 else {
@@ -89,6 +92,13 @@ struct DesktopSidebar: View {
       }
     }
     .listStyle(.sidebar)
+    .safeAreaInset(edge: .bottom) {
+      ForEach(workspace.profiles.filter { workspace.serverWork[$0.id] != nil }) { server in
+        if let message = workspace.serverWork[server.id] {
+          ActionProgress(server.name + ": " + message).padding(4)
+        }
+      }
+    }
   }
 
   private func serverHeader(_ server: ServerProfile, group: [String]) -> some View {
@@ -104,7 +114,7 @@ struct DesktopSidebar: View {
       Spacer(minLength: 2)
       Button(revoked ? "Pair Again…" : "Retry") {
         if revoked { state.pair("") } else { workspace.retry(server) }
-      }.controlSize(.small).buttonStyle(.bordered).fixedSize()
+      }.controlSize(.small).buttonStyle(.bordered).fixedSize().disabled(workspace.serverWork[server.id] != nil)
         .accessibilityIdentifier(revoked ? "repair-server" : "retry-server")
     }
   }
@@ -119,7 +129,9 @@ struct DesktopSidebar: View {
           .foregroundStyle(item.running && !revoked ? Color.accentColor : DesktopStatusColor.stopped(appearance))
         Text(item.Name)
         Spacer()
-        if !revoked {
+        if let message = workspace.sessionWork[row.id] ?? (state.isOpening(row) ? "Opening window…" : nil) {
+          ActionProgress(message)
+        } else if !revoked {
           let status = !item.running ? item.exitCode.map { "Exit " + String($0) } ?? "Stopped"
             : (item.revision ?? 0) == 0 ? "Attach only" : nil
           let caption = [status, duplicate > 1 ? String(item.id.prefix(8)) : nil, detail(row)]
@@ -132,9 +144,10 @@ struct DesktopSidebar: View {
       .accessibilityIdentifier("session-" + item.id)
       .contentShape(Rectangle())
       .contextMenu {
-        Button("Open in New Tab") { state.open(row, tab: true, using: openWindow) }
-        Button("Open in New Window") { state.open(row, tab: false, using: openWindow) }
-        if !revoked && (item.revision ?? 0) > 0 {
+        let busy = workspace.sessionWork[row.id] != nil || workspace.existingTerminal(row)?.attachmentProgress != nil
+        Button("Open in New Tab") { state.open(row, tab: true, using: openWindow) }.disabled(state.isOpening(row))
+        Button("Open in New Window") { state.open(row, tab: false, using: openWindow) }.disabled(state.isOpening(row))
+        if !busy && !revoked && (item.revision ?? 0) > 0 {
           Divider()
           desktopMenuButton(item.running ? "Restart" : "Start", symbol: item.running ? "arrow.counterclockwise" : "play.fill") {
             state.perform(item.running ? .restart : .start, on: row, using: openWindow)
@@ -146,14 +159,14 @@ struct DesktopSidebar: View {
             desktopMenuButton("Edit Arguments…", symbol: "pencil") { state.perform(.edit, on: row, using: openWindow) }
           }
         }
-        if item.Mode == "pipe" && workspace.existingTerminal(row)?.attached == true {
+        if !busy, item.Mode == "pipe", let terminal = workspace.existingTerminal(row), terminal.attached, !terminal.eofSent, !terminal.eofPending {
           desktopMenuButton("Send EOF", symbol: "text.append") { state.perform(.eof, on: row, using: openWindow) }
         }
-        if revoked || (item.running && workspace.existingTerminal(row)?.attached != true) {
+        if !busy && (revoked || (item.running && workspace.existingTerminal(row)?.attached != true)) {
           desktopMenuButton("Reconnect", symbol: "arrow.clockwise") { state.perform(.reconnect, on: row, using: openWindow) }
         }
         Divider()
-        if !revoked && item.workspace == true {
+        if !busy && !revoked && item.workspace == true {
           desktopMenuButton("Show in Finder", symbol: "folder") { state.perform(.finder, on: row, using: openWindow) }
         }
         desktopMenuButton("Show Ports", symbol: "sidebar.right") { state.perform(.ports, on: row, using: openWindow) }

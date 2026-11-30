@@ -7,6 +7,23 @@ import XCTest
 
 /// Runs in the built app on macOS or in the iOS simulator. All calls use its linked Go client.
 final class ClientTests: XCTestCase {
+  @MainActor func testSessionActionsExcludeDuplicatesByServerAndSupervisor() {
+    let workspace = Workspace(directory: "/fixture")
+    let item = SessionInfo(ID: "run", Name: "sh", Mode: "pipe", Host: "host", OS: "darwin", Ports: nil)
+    let server = ServerProfile(id: "server-one", address: "localhost", directory: "/fixture/one", name: "One")
+    let other = ServerProfile(id: "server-two", address: "localhost", directory: "/fixture/two", name: "Two")
+    let row = WorkspaceSession(server: server, item: item)
+    let unrelated = WorkspaceSession(server: other, item: item)
+
+    XCTAssertTrue(workspace.begin("Restarting…", for: row))
+    XCTAssertFalse(workspace.begin("Stopping…", for: row))
+    XCTAssertEqual(workspace.sessionWork[row.id], "Restarting…")
+    XCTAssertTrue(workspace.begin("Starting…", for: unrelated))
+    workspace.finish(row)
+    XCTAssertTrue(workspace.begin("Stopping…", for: row))
+    XCTAssertEqual(workspace.sessionWork[unrelated.id], "Starting…")
+  }
+
   func testForwardBrowserURL() {
     XCTAssertEqual(ForwardLink.url(protocolName: "tcp", address: "127.0.0.1:49152")?.absoluteString,
                    "http://127.0.0.1:49152")
@@ -185,12 +202,10 @@ final class ClientTests: XCTestCase {
     let item = try XCTUnwrap(list.Sessions?.first { $0.id == id })
     XCTAssertEqual(item.Ports, ["tcp": "tcp", "udp": "udp"])
     let model = Connection(profile: dir)
-    let reader = Task { await model.attach(item) }
-    defer {
-      model.leave()
-      reader.cancel()
-    }
-    try await waitUntil { model.attached }
+    defer { model.leave() }
+    await model.attach(item, waitForStream: false)
+    XCTAssertTrue(model.attached)
+    XCTAssertNil(model.attachmentProgress)
     for proto in ["tcp", "udp"] {
       await model.setForward(proto, enabled: true, item: item)
       let listener = try XCTUnwrap(model.forwarding[proto])

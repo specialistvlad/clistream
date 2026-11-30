@@ -6,6 +6,10 @@ The audit maps requirements to existing checks and identifies pending coverage. 
 
 To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run workflow**, choose a device or the shared session, and run it on `main`. To repeat individual cases on a device, enter their XCTest names separated by commas, for example `NativeSessionTests/testEOFAndCompletedOutput,NativeSessionTests/testTwoServersRouteInputIndependently`. Leave the field empty for the full suite. Clear **Capture the screen gallery** to run the same interaction assertions without collecting screenshots. A push to `main` normally runs the full matrix.
 
+## Native action progress and duplicate-click protection
+
+The macOS and iOS Simulator schemes compiled with Xcode 27.1 using `build-for-testing`. The hosted regression cases cover a delayed enrollment rejection, a delayed restart that clears progress when the replacement attaches, per-session exclusion, and the attachment handshake used by forwarded ports. The full hosted matrix and accessibility checks remain pending.
+
 ## Local screenshot gallery
 
 Open `docs/screenshots/index.html` in the checkout used for capture. The gallery groups full-resolution PNGs by the native Mac app, iPhone, iPad, iPhone Duo, and the Go terminal client on macOS and Linux. The hosted Apple matrix exports named PNGs from the running apps. Gallery artifacts are available for three days. The terminal captures use output from the compiled Go programs connected to a pseudo-terminal. Git ignores the entire gallery, so a fresh clone contains only the published README animation.

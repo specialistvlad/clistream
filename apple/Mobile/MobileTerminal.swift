@@ -37,6 +37,7 @@ struct MobileTerminal: View {
   @State private var keyboard = false
   @State private var sample: String?
   @State private var grid = ""
+  private var busy: Bool { workspace.sessionWork[row.id] != nil || connection.attachmentProgress != nil }
   private var item: SessionInfo { connection.selected ?? row.item }
   private var target: WorkspaceSession { WorkspaceSession(server: row.server, item: item) }
   private var outer: Bool { !regular && closedHinge }
@@ -69,6 +70,10 @@ struct MobileTerminal: View {
               .padding()
           }
         }
+      if let message = workspace.sessionWork[row.id] ?? connection.attachmentProgress
+        ?? (connection.eofPending ? "Sending EOF…" : nil) {
+        ActionProgress(message).padding(8)
+      }
       if !regular {
         HStack {
           Circle().fill(online ? Color.green : .secondary).frame(width: 8, height: 8)
@@ -139,7 +144,7 @@ struct MobileTerminal: View {
   @ViewBuilder private var terminalContent: some View {
     if let current = connection.selected {
       if current.running {
-        LiveTerminal(connection: connection).id(current.ID)
+        LiveTerminal(connection: connection).id(connection.renderID)
           .padding(.horizontal, regular ? 24 : 14)
       } else {
         ScrollView {
@@ -155,7 +160,7 @@ struct MobileTerminal: View {
         Text(connection.status).font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
       }
     } else {
-      ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+      Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
   }
   private var showKeyboard: some View {
@@ -164,7 +169,9 @@ struct MobileTerminal: View {
   }
   private var filesButton: some View {
     Button("Show in Files", systemImage: "folder") {
+      guard workspace.begin("Finding workspace…", for: row) else { return }
       Task {
+        defer { workspace.finish(row) }
         do {
           filesPath = try await FinderWorkspace.prepareForBrowsing(target, in: workspace)
           filesError = nil
@@ -175,7 +182,7 @@ struct MobileTerminal: View {
         showingFiles = true
       }
     }
-    .accessibilityIdentifier("session-show-files")
+    .disabled(busy).accessibilityIdentifier("session-show-files")
   }
   private var portsButton: some View {
     Button("Ports", systemImage: regular ? "sidebar.right" : "network") { ports.toggle() }
@@ -190,19 +197,19 @@ struct MobileTerminal: View {
       ) {
         Task { await actions.perform(row.item.running ? .restart : .start, row, in: workspace) }
       }
-      .accessibilityIdentifier(item.running ? "session-restart" : "session-start")
+      .disabled(busy).accessibilityIdentifier(item.running ? "session-restart" : "session-start")
       Button("Stop", systemImage: "stop", role: .destructive) {
         Task { await actions.perform(.stop, row, in: workspace) }
       }
-        .disabled(!item.running).accessibilityIdentifier("session-stop")
+        .disabled(busy || !item.running).accessibilityIdentifier("session-stop")
     }
   }
   @ViewBuilder private var editArguments: some View {
     if item.editable == true && !revoked {
       Button("Edit Arguments…", systemImage: "pencil") {
         let row = target
-        Task { await actions.review(row) }
-      }.accessibilityIdentifier("session-edit-arguments")
+        Task { await actions.review(row, in: workspace) }
+      }.disabled(busy).accessibilityIdentifier("session-edit-arguments")
     }
   }
   private var sessionMenu: some View {
@@ -210,15 +217,19 @@ struct MobileTerminal: View {
       ControlGroup {
         lifecycleButtons
         Button("Send EOF", systemImage: "text.append") { connection.send(.eof) }
-          .disabled(!connection.attached || item.Mode != "pipe").accessibilityIdentifier(
+          .disabled(busy || connection.eofPending || connection.eofSent || !connection.attached || item.Mode != "pipe").accessibilityIdentifier(
             "session-send-eof")
       }
       Divider()
       editArguments
       if item.running && !connection.attached {
         Button("Reconnect", systemImage: "arrow.clockwise") {
-          Task { await connection.reconnect(item) }
-        }
+          guard !busy, workspace.begin("Reconnecting to session…", for: row) else { return }
+          Task {
+            defer { workspace.finish(row) }
+            await connection.reconnect(item)
+          }
+        }.disabled(busy)
       }
       if revoked {
         Button("Pair Again…", systemImage: "link", action: pairAgain)

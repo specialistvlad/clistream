@@ -52,6 +52,7 @@ enum DesktopAlert: Identifiable {
   weak var window: NSWindow?
   private weak var tabParent: NSWindow?
   private var pendingWindow = false
+  private var openingSessionID: String?
   private static var pending = [UUID: DesktopSelection]()
   private static let owners = NSMapTable<NSString, DesktopSelection>.strongToWeakObjects()
   static func take(_ id: UUID?) -> DesktopSelection {
@@ -71,7 +72,9 @@ enum DesktopAlert: Identifiable {
     guard pendingWindow else { return }
     pendingWindow = false
     DispatchQueue.main.async { [weak self, weak window] in
-      guard let self, let window else { return }
+      guard let self else { return }
+      defer { self.windowOpenFinished() }
+      guard let window else { return }
       if let parent = self.tabParent, parent !== window {
         if window.tabGroup !== parent.tabGroup || parent.tabGroup == nil {
           parent.addTabbedWindow(window, ordered: .above)
@@ -83,7 +86,14 @@ enum DesktopAlert: Identifiable {
       window.makeKeyAndOrderFront(nil)
     }
   }
+  private func windowOpenFinished() {
+    if let openingSessionID {
+      Workspace.shared.openingSessions.remove(openingSessionID)
+      self.openingSessionID = nil
+    }
+  }
   func closed() {
+    windowOpenFinished()
     for case let key as NSString in Self.owners.keyEnumerator().allObjects
     where Self.owners.object(forKey: key) === self {
       Self.owners.removeObject(forKey: key)
@@ -111,6 +121,8 @@ enum DesktopAlert: Identifiable {
     }
     return owner
   }
+  func isOpening(_ row: WorkspaceSession) -> Bool { Workspace.shared.openingSessions.contains(row.id) }
+
   func open(_ next: WorkspaceSession?, tab: Bool, using openWindow: OpenWindowAction) {
     if let next, let owner = Self.owner(next), let existing = owner.window {
       if tab, let window, existing !== window,
@@ -123,16 +135,22 @@ enum DesktopAlert: Identifiable {
       existing.makeKeyAndOrderFront(nil)
       return
     }
+    if let next {
+      guard !isOpening(next) else { return }
+      Workspace.shared.openingSessions.insert(next.id)
+    }
     let child = DesktopSelection()
     child.row = next
     child.selection = next.map { .session($0.id) }
     child.pendingWindow = true
+    child.openingSessionID = next?.id
     if tab { child.tabParent = window }
     let id = UUID()
     Self.pending[id] = child
     openWindow(id: "workspace", value: id)
   }
   func pair(_ link: String) {
+    guard sheet == nil else { return }
     let value = link.trimmingCharacters(in: .whitespacesAndNewlines)
     if !value.isEmpty, let error = Core.inspect(value).Error {
       pairingFailed(error)
@@ -149,6 +167,7 @@ enum DesktopAlert: Identifiable {
     case .tab, .window:
       open(row, tab: action == .tab, using: openWindow)
     default:
+      if action != .ports && Workspace.shared.sessionWork[row.id] != nil { return }
       let owner = row.id == self.row?.id ? self : activate(row)
       owner.selection = .session(row.id)
       let connection = Workspace.shared.terminal(row)
@@ -156,10 +175,11 @@ enum DesktopAlert: Identifiable {
       case .start: owner.change(.start, row: row)
       case .restart: owner.change(.restart, row: row)
       case .edit:
-        if row.item.editable == true {
+        if owner.sheet == nil, row.item.editable == true, Workspace.shared.begin("Loading arguments…", for: row) {
           Task {
+            defer { Workspace.shared.finish(row) }
             let reply = await connection.manage(.command, item: row.item)
-            guard owner.row?.id == row.id else { return }
+            guard owner.row?.id == row.id, owner.sheet == nil else { return }
             if let argv = reply.Command, let line = Core.call(["Op": "format-command",
               "Command": argv.map { $0.base64EncodedString() }]).Line {
               owner.sheet = .command(row, line)
@@ -170,10 +190,16 @@ enum DesktopAlert: Identifiable {
       case .eof: connection.send(.eof)
       case .ports: owner.ports = true
       case .reconnect:
+        guard connection.attachmentProgress == nil, Workspace.shared.begin("Reconnecting to session…", for: row) else { return }
         Workspace.shared.retry(row.server)
-        Task { await connection.reconnect(row.item) }
-      case .finder:
         Task {
+          defer { Workspace.shared.finish(row) }
+          await connection.reconnect(row.item)
+        }
+      case .finder:
+        guard Workspace.shared.begin("Finding workspace…", for: row) else { return }
+        Task {
+          defer { Workspace.shared.finish(row) }
           do { try await FinderWorkspace.show(serverID: row.server.id, workspaceID: row.item.id) }
           catch { owner.alert = .error(error.localizedDescription) }
         }
@@ -182,12 +208,20 @@ enum DesktopAlert: Identifiable {
     }
   }
   func change(_ action: SessionAction, row: WorkspaceSession, arguments: [Data]? = nil) {
-    let connection = Workspace.shared.terminal(row)
     Task {
-      if let error = await connection.changeRun(action, item: row.item, arguments: arguments) {
-        alert = .error(error)
-      }
+      if let error = await changeRun(action, row: row, arguments: arguments) { alert = .error(error) }
     }
+  }
+  func changeRun(_ action: SessionAction, row: WorkspaceSession, arguments: [Data]?) async -> String? {
+    let workspace = Workspace.shared
+    let connection = workspace.terminal(row)
+    guard connection.attachmentProgress == nil, workspace.begin(action.progress(running: row.item.running), for: row) else {
+      return "Another action is already in progress."
+    }
+    defer { workspace.finish(row) }
+    let error = await connection.changeRun(action, item: row.item, arguments: arguments)
+    workspace.refreshAfterAction(row.server)
+    return error
   }
   func rename(_ server: ServerProfile, in target: [String]? = nil) {
     renamingTarget = target

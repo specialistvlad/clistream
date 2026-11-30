@@ -9,16 +9,20 @@ final class SessionTests: XCTestCase {
     @MainActor func testExpiredPairingLink() async throws {
       continueAfterFailure = false
       let app = XCUIApplication()
+      app.launchArguments = ["--ui-test-slow-pairing"]
       app.launch()
       let link = try await fixtureResponse("EXPIRED")
       let url = try XCTUnwrap(URL(string: link))
       app.open(url)
-      tap(app.buttons["workspace-confirm"])
-      let alert = app.alerts["Couldn’t Pair This Device"]
-      XCTAssertTrue(alert.waitForExistence(timeout: 10))
-      XCTAssertTrue(
-        alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "new one")).firstMatch
-          .exists)
+      let confirm = app.buttons["workspace-confirm"]
+      tap(confirm)
+      let pending = app.descendants(matching: .any)["action-progress"].firstMatch
+      XCTAssertTrue(pending.waitForExistence(timeout: 5))
+      XCTAssertTrue(pending.label.contains("Pairing"))
+      XCTAssertFalse(confirm.isEnabled)
+      XCTAssertTrue(app.staticTexts["pairing-submission-error"].waitForExistence(timeout: 15))
+      XCTAssertTrue(confirm.isEnabled)
+      XCTAssertTrue(pending.waitForNonExistence(timeout: 5))
     }
 
     @MainActor func testSignedPairingLink() async throws {
