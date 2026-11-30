@@ -10,8 +10,8 @@ final class ClientTests: XCTestCase {
   @MainActor func testSessionActionsExcludeDuplicatesByServerAndSupervisor() {
     let workspace = Workspace(directory: "/fixture")
     let item = SessionInfo(ID: "run", Name: "sh", Mode: "pipe", Host: "host", OS: "darwin", Ports: nil)
-    let server = ServerProfile(id: "server-one", address: "localhost", directory: "/fixture/one", name: "One")
-    let other = ServerProfile(id: "server-two", address: "localhost", directory: "/fixture/two", name: "Two")
+    let server = ServerProfile(id: "server-one", address: "localhost:7443", pin: "one", directory: "/fixture/one", name: "One")
+    let other = ServerProfile(id: "server-two", address: "127.0.0.1:7443", pin: "one", directory: "/fixture/two", name: "Two")
     let row = WorkspaceSession(server: server, item: item)
     let unrelated = WorkspaceSession(server: other, item: item)
 

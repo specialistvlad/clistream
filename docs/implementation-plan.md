@@ -4,6 +4,12 @@
 
 The clients support live sessions, managed commands, retained results, and named port forwarding. The Mac app provides writable Finder workspaces. The owner approved writable iOS Files workspaces as part of the mobile redesign. [Native client guide](apple-client-design.md) · [Verification record](verification.md)
 
+## Paired addresses
+
+The Mac sidebar uses ordinary rows keyed by the paired address, with the CLI rows directly below. Tree uses native disclosure and List keeps all servers expanded. The shared Swift workspace on macOS, iPhone, iPad and Duo keeps separate enrollments for distinct signed host and port values, preserves saved device keys, and refreshes an address only after successful pairing. Finder and Files resolve credentials by enrollment ID. The Go daemon issues the same invitations, the supervisor publishes the same sessions, and the CLI keeps its existing single-profile behavior on Linux and macOS.
+
+Reconcile the README, native and design guides, deployment, requirements, protocol and security references. Compile both Apple schemes and run the hosted Apple matrix. Verify separate hostname and IP pairings with the same broker, rejected renewal and relaunch, Mac row geometry and separate CLI routing, Finder and Files access, and the shared session. Run the Go tests and end-to-end suites on Linux and macOS. Record results in the verification record.
+
 ## Stable terminal grids
 
 On Linux and macOS, the supervisor owns each run’s grid and journals changes alongside PTY output. The Go daemon negotiates the versioned attachment and preserves pipe channels. The Go CLI and supervisor console share the fixed-cell viewport, panning and Alt-F8 controls. On macOS, iPhone, iPad and Duo, the Go bridge carries the same ordered events to a shared Swift presentation model with native AppKit and UIKit hosts. Terminal View exposes local Fit and zoom, manual shared sizing, and opt-in automatic sizing for one view.

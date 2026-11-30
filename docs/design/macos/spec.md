@@ -5,7 +5,7 @@ This specification defines the target design for the macOS app's main window, sh
 ## Principles
 
 1. **System chrome, app content.** NavigationSplitView, toolbar items, `List` selection, menus, sheets, alerts and the inspector come from the system. The app customizes the terminal surface and the content inside rows.
-2. **Two levels in the sidebar.** Servers are section headers. Hosts are rows that disclose their CLI rows. Every row pairs an SF Symbol with a label.
+2. **Two levels in the sidebar.** Each paired address has a server row. Its CLIs appear directly below it and use the terminal symbol.
 3. **One command, three places.** Every toolbar action also appears in the menu bar and in the clicked row's context menu.
 
 ## Window
@@ -15,7 +15,7 @@ This specification defines the target design for the macOS app's main window, sh
 | Window | Unified toolbar with title, sidebar and content. System corner radius. Default size 1200 × 740. | `WindowGroup` + `NavigationSplitView` |
 | Traffic lights | 14 pt, centers at x 25, 48, 71 and y 26, inside the sidebar. | System |
 | Sidebar toggle | 36 pt glass circle at the trailing edge of the sidebar's titlebar area, symbol `sidebar.left`. | System (`SidebarCommands`) |
-| Sidebar toolbar | Capsule with **Add Server** (`plus`) and the **Layout and grouping** pull-down (`list.bullet.indent`), 6 pt before the sidebar toggle. It hides with the sidebar; File › Add Server… and the View menu keep both commands. | `ToolbarItem` in the sidebar column |
+| Sidebar toolbar | Capsule with **Add Server** (`plus`) and the **Layout** pull-down (`list.bullet.indent`), 6 pt before the sidebar toggle. The menu bar also exposes Add Server and Layout. | `ToolbarItem` in the sidebar column |
 | Toolbar | 52 pt tall, no background bar, faint scroll-edge line above content. | `.toolbar` |
 | Title | Program name, SF Pro Bold 15, label color. | `.navigationTitle` |
 | Subtitle | `HOST — SERVER`, SF Pro Medium 11, tertiary label. | `.navigationSubtitle` |
@@ -32,11 +32,10 @@ Width 256 pt (210–400). Rows sit 10 pt from both sidebar edges. Use `List(sele
 
 | Row | Content | Specification |
 |---|---|---|
-| Server section header | Server display name, trailing latency (`2 ms`) | SF Pro Bold 11, tertiary label, 18 pt. A disclosure chevron appears on hover. `Section(isExpanded:)` |
-| Offline server | `wifi.slash`, `Offline`, small **Retry** button | Replaces the host rows while the server is unreachable. |
-| Revoked server | `wifi.slash`, `Access revoked`, small **Pair Again…** button | Shown when the server rejects this device's key. |
-| Host row | Disclosure chevron, `laptopcomputer` for macOS hosts or `desktopcomputer` for others, host name, trailing OS name (`macOS`, `Linux`) | Level 0, text at x 50. `DisclosureGroup` |
-| CLI row | `terminal` symbol, program name, trailing caption | Level 1, text at x 62, 32 pt (medium size). |
+| Server row | Exact paired host and port, optional nickname, trailing latency or connection status | A selectable row that scrolls with the sidebar. Tree uses a native `DisclosureGroup`. List shows a regular row. |
+| Offline server | `Offline` status and **Retry** below the server | Shown while the server is unreachable. |
+| Revoked server | `Access revoked` status and **Pair Again…** below the server | Shown when the server rejects this device's key. |
+| CLI row | `terminal` symbol, program name, trailing caption | Directly below its server. Tree indents the CLI row one level. |
 
 CLI row states:
 
@@ -46,18 +45,13 @@ CLI row states:
 | Stopped | Gray (`stoppedSymbol`) | `Exit N` |
 | Attach only (`--once`) | Accent | `Attach only` |
 | Server revoked | Gray | none |
-| Duplicate name on one host | Accent | first 8 characters of the supervisor ID |
+| Duplicate name under one server | Accent | Host name and, if repeated on that host, the first 8 characters of the supervisor ID |
 
 Selection is the system's rounded highlight (radius 8): gray while the terminal has keyboard focus, accent while the sidebar has it. The secondary-click target shows the system's 2 pt accent ring.
 
-### Layout and grouping
+### Layout
 
-The sidebar toolbar's layout pull-down and the View menu set two remembered preferences.
-
-| Preference | Values | Result |
-|---|---|---|
-| Group by | Server (default), Host, CLI Name | Section headers name the chosen group. |
-| Layout | Tree (default), List | Tree adds the disclosure level below each section. List shows CLI rows directly under the section, with the other grouping value as a trailing caption. |
+The toolbar and View menu share one remembered preference. Tree (default) lets you collapse each server with its disclosure chevron. List keeps every server expanded. Both layouts group CLIs by the exact address from their pairing invitation.
 
 ### Context menus
 
@@ -66,9 +60,9 @@ No keyboard shortcuts, unavailable items hidden, and an ellipsis on items that n
 | Target | Items |
 |---|---|
 | CLI row | Open in New Tab · Open in New Window — Restart (Start when stopped) · Stop · Edit Arguments… — Show in Finder · Show Ports |
-| Server header | Rename… · Reconnect — Remove Server… |
+| Server row | Rename… · Reconnect — Remove Server… |
 
-**Rename…** turns the header into an inline text field with the system focus ring. Return saves and Escape cancels. Return on a selected server header starts rename, as in Finder.
+**Rename…** opens an inline nickname field below the address with the system focus ring. Return saves and Escape cancels. Return on a selected server row starts rename, as in Finder.
 
 ## Toolbar items
 
@@ -116,7 +110,7 @@ Standard order: app menu, File, Edit, View, Session, Server, Window, Help. The S
 |---|---|
 | File | New Window ⌘N · New Tab ⌘T — Add Server… ⌘K · Paste Invitation — Close Window ⌘W |
 | Edit | Undo ⌘Z · Redo ⇧⌘Z — Cut ⌘X · Copy ⌘C · Paste ⌘V · Select All ⌘A — Start Dictation… · Emoji & Symbols |
-| View | Hide Sidebar ⌃⌘S — as Tree ⌘1 · as List ⌘2 · Group By ▸ (Server, Host, CLI Name) — Enter Full Screen |
+| View | Hide Sidebar ⌃⌘S — as Tree ⌘1 · as List ⌘2 — Enter Full Screen |
 | Session | Open in New Tab · Open in New Window — Restart ⌘R (Start when stopped) · Stop ⌘. · Edit Arguments… ⌘< · Send EOF · Reconnect — Show in Finder ⌥⌘R · Show Ports ⌥⌘I |
 | Server | Rename… · Reconnect — Remove Server… ⌘⌫ |
 

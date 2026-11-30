@@ -47,7 +47,6 @@ private struct DesktopWindow: View {
   @ObservedObject var connection: Connection
   let row: WorkspaceSession?
   @AppStorage("workspace-list") private var flat = false
-  @AppStorage("workspace-group") private var grouping = "Server"
   @Environment(\.openWindow) private var openWindow
   private var selectedServer: ServerProfile? {
     if case .server(let id) = state.selection { return workspace.profiles.first { $0.id == id } }
@@ -67,7 +66,7 @@ private struct DesktopWindow: View {
   }
   var body: some View {
     NavigationSplitView {
-      DesktopSidebar(workspace: workspace, state: state, flat: flat, grouping: grouping)
+      DesktopSidebar(workspace: workspace, state: state, flat: flat)
         .toolbar { sidebarToolbar }
         .navigationSplitViewColumnWidth(min: 210, ideal: 256, max: 400)
     } detail: {
@@ -90,7 +89,6 @@ private struct DesktopWindow: View {
       }
     }
     .focusedSceneValue(\.desktopContext, actions)
-    .onChange(of: grouping) { _, _ in workspace.focus(row?.id) }
     .onChange(of: flat) { _, _ in workspace.focus(row?.id) }
     .onOpenURL { url in
       guard url.scheme == "clistream" else { return }
@@ -152,10 +150,9 @@ private struct DesktopWindow: View {
     ToolbarItemGroup {
       Button("Add Server", systemImage: "plus") { state.pair("") }
         .accessibilityIdentifier("workspace-add-server")
-      Menu("Layout and grouping", systemImage: "list.bullet.indent") {
+      Menu("Layout", systemImage: "list.bullet.indent") {
         Picker("Layout", selection: $flat) { Text("Tree").tag(false); Text("List").tag(true) }
           .pickerStyle(.inline)
-        Picker("Group by", selection: $grouping) { groupChoices }.pickerStyle(.inline)
       }.accessibilityIdentifier("workspace-view-options")
     }
   }

@@ -6,6 +6,10 @@ The audit maps requirements to existing checks and identifies pending coverage. 
 
 To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run workflow**, choose a device or the shared session, and run it on `main`. To repeat individual cases on a device, enter their XCTest names separated by commas, for example `NativeSessionTests/testEOFAndCompletedOutput,NativeSessionTests/testTwoServersRouteInputIndependently`. Leave the field empty for the full suite. Clear **Capture the screen gallery** to run the same interaction assertions without collecting screenshots. A push to `main` normally runs the full matrix.
 
+## Paired addresses
+
+Both Apple schemes compiled with `build-for-testing`. The Go tests and end-to-end suite passed on macOS. The hosted Mac suite checks hostname and IP pairing with one broker, re-pairing, rejection and relaunch, plus row spacing with two live servers while resizing and scrolling the sidebar. The Apple client tests cover enrollment migration and Finder and Files credential lookup. Hosted Apple UI results for this revision are pending.
+
 ## Stable terminal grids · November 30, 2026
 
 The Go integration suite passed on macOS and Linux. Two viewers and a late joiner observe ordered grid changes. The coverage checks actual child dimensions, resize signal counts, an outdated request, a write from a non-controller, owner detach and a managed restart that retains the last grid. The release archive, Linux deployment and previous-binary pipe compatibility checks passed. Both Apple schemes compile with Xcode 27.1.

@@ -11,7 +11,7 @@ The design target for the CLIStream Mac app on macOS 27, in formats that people 
 
 ## Board states
 
-The canvas boards show the November 24 handoff. The toolbar and terminal sections of the spec also document the later shared-grid and local zoom controls.
+The canvas boards show the November 24 handoff with the paired-address sidebar revision. The toolbar and terminal sections of the spec also document shared-grid and local zoom controls.
 
 Each window board on the canvas renders `Main.dc.html` with these props. Unlisted props keep their defaults: light appearance, `sh` selected, connected, nothing open.
 

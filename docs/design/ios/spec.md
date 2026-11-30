@@ -25,7 +25,7 @@ The selected run stays open across rotation, iPad resizing and Duo folding.
 |---|---|---|
 | Title | `Servers`, Large Title 34 Bold. On the Duo outer screen, an inline Headline title. | `.navigationTitle` |
 | Toolbar | Leading glass circle **CLIStream on GitHub** (`chevron.left.forwardslash.chevron.right`) that opens `https://github.com/specialistvlad/clistream`. Trailing glass capsule with **Scan QR Code** (`qrcode.viewfinder`), **Add Server** (`plus`) and **Layout and grouping** (`list.bullet.indent`). The Duo outer screen stacks circles in the order Scan QR Code, Add Server, Layout and grouping, GitHub. | `.toolbar`, `Link` |
-| Sections | One inset grouped section per server: header in Headline, secondary color, with trailing latency (`2 ms`). Rows 52 pt, radius 26, 16 pt margins. | `List` with `.insetGrouped` style |
+| Sections | One inset grouped section per paired address in Server grouping, including separately paired hostnames and IPs. The header uses Headline, secondary color, and trailing latency (`2 ms`). Rows 52 pt, radius 26, 16 pt margins. | `List` with `.insetGrouped` style |
 | Host row | `laptopcomputer` for macOS, `desktopcomputer` for others, host name, trailing OS name, disclosure chevron. | `DisclosureGroup` |
 | CLI row | Indented 44 pt. `terminal` symbol, program name, trailing caption, navigation chevron. | `NavigationLink` |
 | Offline server | `wifi.slash`, `Offline` in secondary color, trailing **Retry** in accent. | Row button |

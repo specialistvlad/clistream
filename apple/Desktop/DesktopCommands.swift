@@ -19,18 +19,6 @@ import SwiftUI
   func perform(_ action: DesktopAction) {
     if let row { state.perform(action, on: row, using: openWindow) }
   }
-  func rename(_ server: ServerProfile) {
-    // A flat Host or CLI Name layout has no individual server header to edit.
-    // Reveal it in the server grouping before making it the first responder.
-    let grouping = UserDefaults.standard.string(forKey: "workspace-group") ?? "Server"
-    let target = state.renamingTarget
-    if target?.first == grouping && target?.contains(server.id) == true {
-      state.rename(server, in: target)
-    } else {
-      UserDefaults.standard.set("Server", forKey: "workspace-group")
-      state.rename(server, in: ["Server", server.id])
-    }
-  }
   func pasteInvitation() {
     let board = NSPasteboard.general
     state.pair(board.string(forType: .string) ?? board.string(forType: .URL) ?? "")
@@ -44,10 +32,6 @@ extension FocusedValues {
   }
 }
 
-@MainActor @ViewBuilder var groupChoices: some View {
-  ForEach(["Server", "Host", "CLI Name"], id: \.self) { Text($0).tag($0) }
-}
-
 @MainActor func desktopMenuButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
   Button(action: action) { Label(title, systemImage: symbol).labelStyle(.titleAndIcon) }
 }
@@ -55,7 +39,6 @@ extension FocusedValues {
 struct DesktopCommands: Commands {
   @FocusedValue(\.desktopContext) private var context
   @AppStorage("workspace-list") private var flat = false
-  @AppStorage("workspace-group") private var grouping = "Server"
   @Environment(\.openWindow) private var openWindow
   var body: some Commands {
     CommandGroup(replacing: .newItem) {
@@ -75,7 +58,6 @@ struct DesktopCommands: Commands {
         Text("as Tree").tag(false).keyboardShortcut("1")
         Text("as List").tag(true).keyboardShortcut("2")
       }.pickerStyle(.inline)
-      Menu("Group By") { Picker("Group By", selection: $grouping) { groupChoices }.pickerStyle(.inline) }
       if let context, context.row?.item.Mode == "pty", context.row?.item.running == true {
         Menu("Terminal View") { TerminalViewChoices(connection: context.connection) }
       }
@@ -104,7 +86,7 @@ struct DesktopCommands: Commands {
         .disabled(context?.row == nil).keyboardShortcut("i", modifiers: [.option, .command])
     }
     CommandMenu("Server") {
-      Button("Rename…") { if let context, let server = context.server { context.rename(server) } }
+      Button("Rename…") { if let context, let server = context.server { context.state.rename(server) } }
         .disabled(context?.server == nil)
       Button("Reconnect") { if let server = context?.server { Workspace.shared.retry(server) } }
         .disabled(context?.server == nil || context?.retrying == true)

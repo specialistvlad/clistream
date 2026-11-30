@@ -4,6 +4,7 @@ import SwiftUI
 struct ServerProfile: Identifiable {
   let id: String
   let address: String
+  let pin: String
   let directory: String
   var name: String
 }
@@ -34,7 +35,7 @@ struct WorkspaceSession: Identifiable {
   #endif
   @Published private(set) var sessionWork: [String: String] = [:]
   @Published private(set) var serverWork: [String: String] = [:]
-  @Published private(set) var pairingServers: Set<String> = []
+  private var pairingAddresses = Set<String>()
   #if os(macOS)
     @Published var openingSessions = Set<String>()
   #endif
@@ -54,24 +55,39 @@ struct WorkspaceSession: Identifiable {
       (rows[server.id] ?? []).map { WorkspaceSession(server: server, item: $0) }
     }
   }
+
+  private func savedProfiles(in root: URL) throws -> [ServerProfile] {
+    let folder = root.appendingPathComponent("Servers")
+    let fm = FileManager.default
+    try fm.createDirectory(
+      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let directories = [root] + (try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))
+    let saved = directories.compactMap { directory -> (ServerProfile, Date)? in
+      guard let enrollment = try? FinderStorage.Enrollment.load(in: directory),
+        let id = try? enrollment.storedID(in: directory, legacyRoot: directory == root)
+      else { return nil }
+      let record = directory.appendingPathComponent("server.json")
+      let modified = (try? record.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+      let profile = ServerProfile(id: id, address: enrollment.Address, pin: enrollment.Pin,
+        directory: directory.path, name: UserDefaults.standard.string(forKey: "server-name-" + id)
+          ?? enrollment.Address)
+      return (profile, modified ?? .distantPast)
+    }
+    // Older versions allowed multiple keys at the same address. Adopt the
+    // last enrolled one and keep its existing ID and device credentials.
+    let recent = UserDefaults.standard.string(forKey: "last-paired-server")
+    return saved.sorted { lhs, rhs in
+      if (lhs.0.id == recent) != (rhs.0.id == recent) { return lhs.0.id == recent }
+      if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+      return (lhs.0.id, lhs.0.directory) < (rhs.0.id, rhs.0.directory)
+    }.map(\.0)
+  }
+
   func load() {
     do {
       let root = URL(fileURLWithPath: try pairing.directory)
-      let folder = root.appendingPathComponent("Servers")
-      try FileManager.default.createDirectory(
-        at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-      struct Saved: Decodable { let Address, Pin: String }
-      // Adopt the original directory in place so its enrolled device key stays valid.
-      for url in [root]
-        + (try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))
-      {
-        guard let data = try? Data(contentsOf: url.appendingPathComponent("server.json")),
-          let saved = try? JSONDecoder().decode(Saved.self, from: data),
-          !profiles.contains(where: { $0.id == saved.Pin })
-        else { continue }
-        let profile = ServerProfile(
-          id: saved.Pin, address: saved.Address, directory: url.path,
-          name: UserDefaults.standard.string(forKey: "server-name-" + saved.Pin) ?? saved.Address)
+      for profile in try savedProfiles(in: root)
+      where !profiles.contains(where: { $0.address == profile.address || $0.id == profile.id }) {
         profiles.append(profile)
         serverWork[profile.id] = "Finding sessions…"
         watch(profile)
@@ -95,11 +111,11 @@ struct WorkspaceSession: Identifiable {
   @discardableResult func enroll(_ link: String) async -> String? {
     let info = Core.inspect(link)
     guard info.Error == nil, let address = info.Address,
-      let pin = info.Pin, pin.count == 64, pin.allSatisfy(\.isHexDigit) else {
+      let pin = info.Pin, FinderStorage.Enrollment.validID(pin) else {
       return info.Error ?? "Invalid server invitation"
     }
-    guard pairingServers.insert(pin).inserted else { return "Pairing is already in progress for this server." }
-    defer { pairingServers.remove(pin) }
+    guard pairingAddresses.insert(address).inserted else { return "Pairing is already in progress for this server." }
+    defer { pairingAddresses.remove(address) }
     #if DEBUG
       if CommandLine.arguments.contains("--ui-test-slow-pairing") {
         try? await Task.sleep(for: .seconds(3))
@@ -107,23 +123,28 @@ struct WorkspaceSession: Identifiable {
     #endif
     do {
       load()
-      let dir =
-        try profiles.first(where: { $0.id == pin })?.directory ?? pairing.directory + "/Servers/"
-        + pin
-      let reply = await Core.request(["Op": "pair", "Dir": dir, "Link": link])
-      if let error = reply.Error {
-        return error
+      let root = URL(fileURLWithPath: try pairing.directory)
+      let existing = try savedProfiles(in: root).first { saved in
+        saved.address == address && saved.pin == pin
+          && !profiles.contains(where: { $0.id == saved.id && $0.directory != saved.directory })
       }
-      load()
-      guard let index = profiles.firstIndex(where: { $0.id == pin }) else {
-        return "The server accepted the invitation, but its saved profile could not be loaded."
-      }
-      let old = profiles.remove(at: index)
-      let updated = ServerProfile(
-        id: pin, address: address, directory: old.directory,
-        name: UserDefaults.standard.string(forKey: "server-name-" + pin) ?? address)
+      let enrollment = FinderStorage.Enrollment(Address: address, Pin: pin)
+      let id = existing?.id ?? enrollment.id
+      let directory = try existing?.directory ?? FinderStorage.credentialDirectory(id, in: root).path
+      let reply = await Core.request(["Op": "pair", "Dir": directory, "Link": link])
+      if let error = reply.Error { return error }
+
+      let previous = profiles.first { $0.address == address }
+      if let previous, previous.id != id { forget(previous) }
+      let name = previous?.name ?? existing?.name ?? address
+      UserDefaults.standard.set(name == address ? nil : name, forKey: "server-name-" + id)
+      profiles.removeAll { $0.address == address }
+      let updated = ServerProfile(id: id, address: address, pin: pin, directory: directory, name: name)
       profiles.insert(updated, at: 0)
-      UserDefaults.standard.set(pin, forKey: "last-paired-server")
+      UserDefaults.standard.set(id, forKey: "last-paired-server")
+      if rows[id] == nil {
+        serverWork[id] = "Finding sessions…"
+      }
       watch(updated, resumeAttachments: true)
       updateFinder()
       return nil
@@ -200,36 +221,51 @@ struct WorkspaceSession: Identifiable {
       }
   }
 
-    func remove(_ profile: ServerProfile) throws {
-      guard profiles.contains(where: { $0.id == profile.id }) else { return }
-      let root = URL(fileURLWithPath: try pairing.directory).standardizedFileURL
-      let directory = URL(fileURLWithPath: profile.directory).standardizedFileURL
-      let fm = FileManager.default
-      if directory.path == root.path {
-        // A legacy profile shares this directory with all subsequent enrollments.
-        for file in ["key.pem", "server.json"] {
-          let url = directory.appendingPathComponent(file)
-          if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
-        }
-      } else {
-        guard directory.deletingLastPathComponent().path == root.appendingPathComponent("Servers").path
-        else { throw CocoaError(.fileWriteNoPermission) }
-        if fm.fileExists(atPath: directory.path) { try fm.removeItem(at: directory) }
-      }
-      watchers.removeValue(forKey: profile.id)?.cancel()
-      serverWork.removeValue(forKey: profile.id)
-      probes.removeValue(forKey: profile.id)
-      for id in Array(terminals.keys) where id.hasPrefix(profile.id + "/") { detach(id) }
-      profiles.removeAll { $0.id == profile.id }
-      rows.removeValue(forKey: profile.id)
-      setSample(nil, for: profile.id)
-      errors.removeValue(forKey: profile.id)
-      UserDefaults.standard.removeObject(forKey: "server-name-" + profile.id)
-      if UserDefaults.standard.string(forKey: "last-paired-server") == profile.id {
-        UserDefaults.standard.removeObject(forKey: "last-paired-server")
-      }
-      updateFinder()
+  func remove(_ profile: ServerProfile) throws {
+    guard profiles.contains(where: { $0.id == profile.id }) else { return }
+    guard !pairingAddresses.contains(profile.address) else { throw CocoaError(.fileWriteFileExists) }
+    let root = URL(fileURLWithPath: try pairing.directory).standardizedFileURL
+    // Remove saved alternatives as well so forgetting an address cannot
+    // reactivate an older enrollment on the following launch.
+    for saved in try savedProfiles(in: root)
+    where saved.address == profile.address && saved.directory != profile.directory {
+      try removeCredentials(saved, in: root)
     }
+    try removeCredentials(profile, in: root)
+    forget(profile)
+    profiles.removeAll { $0.id == profile.id }
+    if UserDefaults.standard.string(forKey: "last-paired-server") == profile.id {
+      UserDefaults.standard.removeObject(forKey: "last-paired-server")
+    }
+    updateFinder()
+  }
+
+  private func removeCredentials(_ profile: ServerProfile, in root: URL) throws {
+    let directory = URL(fileURLWithPath: profile.directory).standardizedFileURL
+    let fm = FileManager.default
+    if directory.path == root.path {
+      // A legacy profile shares this directory with all subsequent enrollments.
+      for file in ["server.json", "key.pem"] {
+        let url = directory.appendingPathComponent(file)
+        if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
+      }
+    } else {
+      guard directory.deletingLastPathComponent().path == root.appendingPathComponent("Servers").path
+      else { throw CocoaError(.fileWriteNoPermission) }
+      if fm.fileExists(atPath: directory.path) { try fm.removeItem(at: directory) }
+    }
+    UserDefaults.standard.removeObject(forKey: "server-name-" + profile.id)
+  }
+
+  private func forget(_ profile: ServerProfile) {
+    watchers.removeValue(forKey: profile.id)?.cancel()
+    serverWork.removeValue(forKey: profile.id)
+    probes.removeValue(forKey: profile.id)
+    for id in Array(terminals.keys) where id.hasPrefix(profile.id + "/") { detach(id) }
+    rows.removeValue(forKey: profile.id)
+    setSample(nil, for: profile.id)
+    errors.removeValue(forKey: profile.id)
+  }
 
   func existingTerminal(_ row: WorkspaceSession) -> Connection? { terminals[row.id] }
 

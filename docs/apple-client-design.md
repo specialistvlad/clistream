@@ -14,9 +14,11 @@ While a request is pending, the Apple apps name the action in the affected sheet
 
 On iPhone, iPad, or Duo, the first-launch screen directs you to the Servers toolbar. Choose **Scan QR Code** and point the camera at the code printed by the daemon, paste a copied invitation into the **Add Server** invitation field, or open a signed link. The system Camera app can also open CLIStream. **Add Server** shows the invitation link with its verified address and identity. Choose **Pair** to enroll. The scanner offers a **Paste** button if camera access is unavailable. **Open Settings** lets you restore camera access after denying permission. Review the advertised server address before confirming enrollment. Keep the saved identity across launches. A pairing error lets you dismiss an invalid or expired link. For a revoked device, obtain a new invitation from the server operator. Successful pairing displays the server’s supervisors, including stopped CLI apps. Pair additional servers with **Add Server**. Under **View**, choose **Tree** or **List**, then group by **Server**, **Host**, or **CLI Name**. An offline server offers **Retry**.
 
+Pairing uses the exact address from the invitation. If you pair an IP and a hostname for the same daemon, both entries remain available. To update an existing entry, pair again using an invitation for that address.
+
 ## Mac windows
 
-Server sections contain hosts and their CLIs. Click a CLI to work in its terminal. Type a program name in Search to filter the sidebar. Choose tree, list, or grouping from the sidebar’s toolbar or the View menu; the sidebar’s toolbar also holds Add Server. Secondary-click a CLI to open it in a tab or separate window, manage its run, inspect its ports, or open its workspace in Finder. Keyboard commands apply to the front window. The terminal subtitle identifies the host and server. The status bar shows connection state, measured round-trip latency and I/O mode. Both Apple apps follow the system’s Light or Dark appearance.
+Each server gets one sidebar row showing the host and port from its invitation, an optional nickname, and latency or connection status. Its CLI rows appear immediately below it. Tree lets you collapse each server. List keeps every server expanded. Click a CLI to work in its terminal. Search filters by program name. The sidebar toolbar holds Add Server and Layout. Secondary-click a CLI to open it in a tab or separate window, manage its run, inspect its ports, or open its workspace in Finder. Keyboard commands apply to the front window. The terminal subtitle identifies the host and server. The status bar shows connection state, measured round-trip latency and I/O mode. Both Apple apps follow the system’s Light or Dark appearance.
 
 Use **File → Paste Invitation** to review the address and identity before pairing. Select a server and press Return to rename it inline. Return saves the name and Escape cancels. **Server → Remove Server…** forgets that pairing on this Mac and removes its Finder entries. Server-side revocation is an operator action. After revocation, an open terminal keeps its last output and offers **Pair Again…**.
 
@@ -58,7 +60,7 @@ Files uses a full-width colon in location names such as `build：7443`. **Show i
 
 In hosted iOS tests the domain registered and returned its folder hierarchy, but the standalone Files window remained empty. Editing on a signed device still needs verification. [Mobile Files results](verification.md)
 
-The app migrates existing server enrollments into its private App Group with the same keys. Removing a server removes its location from the provider catalog. Revoking a device stops remote operations. Local copies can remain on the device.
+The app migrates existing server enrollments into its private App Group with the same keys and location identifiers. Pairing a hostname and IP separately creates two locations, each backed by its own enrollment. Removing a server removes that address from the provider catalog. Revoking a device stops remote operations. Local copies can remain on the device.
 
 ## Acceptance
 

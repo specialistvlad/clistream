@@ -44,7 +44,6 @@ enum DesktopAlert: Identifiable {
   @Published var row: WorkspaceSession?
   @Published var selection: SidebarSelection?
   @Published var renaming: String?
-  var renamingTarget: [String]?
   @Published var query = ""
   @Published var ports = false
   @Published var sheet: DesktopSheet?
@@ -107,7 +106,6 @@ enum DesktopAlert: Identifiable {
     owner.row = next
     owner.selection = .session(next.id)
     owner.renaming = nil
-    owner.renamingTarget = nil
     Self.owners.setObject(owner, forKey: next.id as NSString)
     if let window = owner.window, owner !== self {
       window.tabGroup?.selectedWindow = window
@@ -223,8 +221,7 @@ enum DesktopAlert: Identifiable {
     workspace.refreshAfterAction(row.server)
     return error
   }
-  func rename(_ server: ServerProfile, in target: [String]? = nil) {
-    renamingTarget = target
+  func rename(_ server: ServerProfile) {
     selection = .server(server.id)
     renaming = server.id
   }

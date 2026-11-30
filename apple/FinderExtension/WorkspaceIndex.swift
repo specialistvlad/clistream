@@ -137,8 +137,8 @@ final class WorkspaceIndex {
     let roots = displayNames(
       servers.map {
         WorkspaceNode(
-          id: FinderID.make("server", $0.pin), parent: FinderID.root, name: $0.name, kind: .server,
-          server: $0.pin)
+          id: FinderID.make("server", $0.id), parent: FinderID.root, name: $0.name, kind: .server,
+          server: $0.id)
       })
     reconcile(roots, parent: FinderID.root)
     return roots

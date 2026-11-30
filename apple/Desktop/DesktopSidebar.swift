@@ -4,24 +4,23 @@ struct DesktopSidebar: View {
   @ObservedObject var workspace: Workspace
   @ObservedObject var state: DesktopSelection
   let flat: Bool
-  let grouping: String
   @Environment(\.openWindow) private var openWindow
   @Environment(\.colorScheme) private var appearance
-  @State private var collapsed = Set<[String]>()
+  @State private var collapsed = Set<String>()
 
-  private var matches: [WorkspaceSession] {
-    workspace.sessions.filter { state.query.isEmpty || $0.item.Name.localizedCaseInsensitiveContains(state.query) }
-      .sorted { ($0.item.Name, $0.id) < ($1.item.Name, $1.id) }
+  private func matches(_ server: ServerProfile) -> [WorkspaceSession] {
+    (workspace.rows[server.id] ?? [])
+      .filter { state.query.isEmpty || $0.Name.localizedCaseInsensitiveContains(state.query) }
+      .sorted { ($0.Name, $0.id) < ($1.Name, $1.id) }
+      .map { WorkspaceSession(server: server, item: $0) }
   }
-  private func expanded(_ key: [String]) -> Binding<Bool> {
+  private func expanded(_ key: String) -> Binding<Bool> {
     Binding(get: { !collapsed.contains(key) || !state.query.isEmpty }, set: {
       if $0 { collapsed.remove(key) } else { collapsed.insert(key) }
     })
   }
   var body: some View {
     List(selection: Binding(get: { state.selection }, set: { value in
-      // A section header isn't a selectable outline row. AppKit may restore the
-      // previous CLI selection as the header switches into editing mode.
       guard state.renaming == nil else { return }
       switch value {
       case .session(let id):
@@ -32,98 +31,62 @@ struct DesktopSidebar: View {
       if workspace.profiles.isEmpty {
         Text("Add a server to see its CLI apps.").foregroundStyle(.secondary)
       }
-      if grouping == "Server" {
-        ForEach(workspace.profiles) { server in
-          let rows = matches.filter { $0.server.id == server.id }
-          if state.query.isEmpty || !rows.isEmpty {
-            Section(isExpanded: expanded(["Server", server.id])) {
-              let offline = !(workspace.errors[server.id] ?? "").isEmpty
-              if offline { unavailable(server) }
-              if !offline && workspace.serverWork[server.id] == nil && workspace.rows[server.id]?.isEmpty == true {
-                Text("No active sessions").foregroundStyle(.secondary)
-              }
-              if !offline || workspace.revoked(server) {
-                if flat { leaves(rows, detail: { $0.item.Host }) }
-                else {
-                  let byHost = Dictionary(grouping: rows, by: { $0.item.Host })
-                  ForEach(byHost.keys.sorted(), id: \.self) { host in
-                    let children = byHost[host] ?? []
-                    let os = children.first?.item.OS ?? ""
-                    DisclosureGroup(isExpanded: expanded(["Server", server.id, host])) {
-                      leaves(children)
-                    } label: {
-                      HStack {
-                        Label(host, systemImage: os == "darwin" || os == "macOS" ? "laptopcomputer" : "desktopcomputer")
-                        Spacer()
-                        Text(os == "darwin" ? "macOS" : os == "linux" ? "Linux" : os)
-                          .font(.caption).foregroundStyle(.secondary)
-                      }.accessibilityLabel("Host " + host)
-                    }
-                  }
-                }
-              }
-            } header: { serverHeader(server, group: ["Server", server.id]) }
-          }
-        }
-      } else {
-        let byHost = grouping == "Host"
-        let visible = matches.filter { (workspace.errors[$0.server.id] ?? "").isEmpty || workspace.revoked($0.server) }
-        let sections = Dictionary(grouping: visible, by: { byHost ? $0.item.Host : $0.item.Name })
-        ForEach(sections.keys.sorted(), id: \.self) { key in
-          let rows = sections[key] ?? []
-          Section(isExpanded: expanded([grouping, key])) {
-            if flat { leaves(rows, detail: { byHost ? $0.server.name : $0.item.Host + " · " + $0.server.name }) }
-            else {
-              ForEach(workspace.profiles.filter { server in rows.contains { $0.server.id == server.id } }) { server in
-                DisclosureGroup(isExpanded: expanded([grouping, key, server.id])) {
-                  leaves(rows.filter { $0.server.id == server.id }, detail: { byHost ? nil : $0.item.Host })
-                } label: { serverHeader(server, group: [grouping, key, server.id]) }
-              }
+      ForEach(workspace.profiles) { server in
+        let rows = matches(server)
+        if state.query.isEmpty || !rows.isEmpty {
+          if flat {
+            serverRow(server).tag(SidebarSelection.server(server.id))
+            contents(server, rows: rows)
+          } else {
+            DisclosureGroup(isExpanded: expanded(server.id)) {
+              contents(server, rows: rows)
+            } label: {
+              serverRow(server)
             }
-          } header: { Text(key) }
-        }
-        if state.query.isEmpty {
-          ForEach(workspace.profiles.filter { !(workspace.errors[$0.id] ?? "").isEmpty }) { server in
-            Section { unavailable(server) } header: {
-              serverHeader(server, group: ["Unavailable", server.id])
-            }
+            .tag(SidebarSelection.server(server.id))
           }
         }
       }
     }
     .listStyle(.sidebar)
-    .safeAreaInset(edge: .bottom) {
-      ForEach(workspace.profiles.filter { workspace.serverWork[$0.id] != nil }) { server in
-        if let message = workspace.serverWork[server.id] {
-          ActionProgress(server.name + ": " + message).padding(4)
-        }
+    .accessibilityIdentifier("workspace-servers-list")
+    .onKeyPress(.return) {
+      guard state.renaming == nil, case .server(let id) = state.selection,
+        let server = workspace.profiles.first(where: { $0.id == id }) else { return .ignored }
+      state.rename(server)
+      return .handled
+    }
+  }
+
+  @ViewBuilder private func contents(_ server: ServerProfile, rows: [WorkspaceSession]) -> some View {
+    let offline = !(workspace.errors[server.id] ?? "").isEmpty
+    if offline {
+      if workspace.revoked(server) {
+        Button("Pair Again…") { state.pair("") }
+          .buttonStyle(.borderless).accessibilityIdentifier("repair-server")
+      } else {
+        Button("Retry") { workspace.retry(server) }.buttonStyle(.borderless)
+          .disabled(workspace.serverWork[server.id] != nil).accessibilityIdentifier("retry-server")
       }
     }
-  }
-
-  private func serverHeader(_ server: ServerProfile, group: [String]) -> some View {
-    DesktopServerHeader(server: server, group: group, state: state, workspace: workspace)
-      .frame(maxWidth: .infinity, minHeight: 22)
-      .tag(SidebarSelection.server(server.id))
-  }
-  private func unavailable(_ server: ServerProfile) -> some View {
-    let revoked = workspace.revoked(server)
-    return HStack {
-      Label(revoked ? "Access revoked" : "Offline", systemImage: "wifi.slash")
-        .foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-      Spacer(minLength: 2)
-      Button(revoked ? "Pair Again…" : "Retry") {
-        if revoked { state.pair("") } else { workspace.retry(server) }
-      }.controlSize(.small).buttonStyle(.bordered).fixedSize().disabled(workspace.serverWork[server.id] != nil)
-        .accessibilityIdentifier(revoked ? "repair-server" : "retry-server")
+    if !offline && workspace.serverWork[server.id] == nil && workspace.rows[server.id]?.isEmpty == true {
+      Text("No active sessions").foregroundStyle(.secondary)
     }
+    if !offline || workspace.revoked(server) { leaves(rows) }
   }
 
-  private func leaves(_ rows: [WorkspaceSession], detail: @escaping (WorkspaceSession) -> String? = { _ in nil }) -> some View {
+  private func serverRow(_ server: ServerProfile) -> some View {
+    let unavailable = !(workspace.errors[server.id] ?? "").isEmpty
+    return DesktopServerRow(server: server, state: state, workspace: workspace,
+      progress: workspace.serverWork[server.id],
+      connectionStatus: unavailable ? (workspace.revoked(server) ? "Access revoked" : "Offline") : nil)
+  }
+
+  private func leaves(_ rows: [WorkspaceSession]) -> some View {
     ForEach(rows) { row in
       let item = row.item
       let revoked = workspace.revoked(row.server)
-      let duplicate = workspace.rows[row.server.id]?.filter { $0.Name == item.Name && $0.Host == item.Host }.count ?? 0
+      let duplicates = workspace.rows[row.server.id]?.filter { $0.Name == item.Name } ?? []
       HStack {
         Image(systemName: "terminal")
           .foregroundStyle(item.running && !revoked ? Color.accentColor : DesktopStatusColor.stopped(appearance))
@@ -134,7 +97,8 @@ struct DesktopSidebar: View {
         } else if !revoked {
           let status = !item.running ? item.exitCode.map { "Exit " + String($0) } ?? "Stopped"
             : (item.revision ?? 0) == 0 ? "Attach only" : nil
-          let caption = [status, duplicate > 1 ? String(item.id.prefix(8)) : nil, detail(row)]
+          let sameHost = duplicates.filter { $0.Host == item.Host }.count > 1
+          let caption = [status, duplicates.count > 1 ? item.Host : nil, sameHost ? String(item.id.prefix(8)) : nil]
             .compactMap { $0 }.joined(separator: " · ")
           if !caption.isEmpty { Text(caption).font(.caption).foregroundStyle(.secondary) }
         }

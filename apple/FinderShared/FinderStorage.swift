@@ -1,9 +1,38 @@
+import CryptoKit
 import FileProvider
 import Foundation
 import Security
 
 // The acceptance app has its own bundle and group identifiers.
 enum FinderStorage {
+  struct Enrollment: Decodable {
+    let Address, Pin: String
+
+    // The address is the signed host and port. The pin is still the trust
+    // anchor. Include both so a different address or key has its own slot.
+    var id: String {
+      SHA256.hash(data: Data(("clistream-enrollment\0" + Pin + "\0" + Address).utf8))
+        .map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func validID(_ value: String) -> Bool {
+      value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    static func load(in directory: URL) throws -> Enrollment {
+      let record = directory.appendingPathComponent("server.json")
+      let value = try JSONDecoder().decode(Enrollment.self, from: Data(contentsOf: record))
+      guard validID(value.Pin), !value.Address.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+      return value
+    }
+
+    func storedID(in directory: URL, legacyRoot: Bool) throws -> String {
+      let id = legacyRoot ? Pin : directory.lastPathComponent
+      guard id == Pin || id == self.id else { throw CocoaError(.fileReadCorruptFile) }
+      return id
+    }
+  }
+
   #if os(iOS)
   private final class BundleMarker: NSObject {}
   #endif
@@ -38,39 +67,43 @@ enum FinderStorage {
     return root
   }
 
-  static func credentialDirectory(_ pin: String) throws -> URL {
-    try existingEnrollment(pin, in: container())
+  static func credentialDirectory(_ id: String) throws -> URL {
+    let root = try container()
+    guard try servers(in: root).contains(where: { $0.id == id }) else {
+      throw NSFileProviderError(.notAuthenticated)
+    }
+    return try existingEnrollment(id, in: root)
   }
 
-  static func existingEnrollment(_ pin: String, in root: URL) throws -> URL {
-    struct Record: Decodable { let Pin: String }
-    // The first profile can live at the root. Match its pin before using it,
-    // just as Workspace.load does when it adopts a legacy enrollment in place.
-    let canonical = try credentialDirectory(pin, in: root)
+  static func existingEnrollment(_ id: String, in root: URL) throws -> URL {
+    let canonical = try credentialDirectory(id, in: root)
     for folder in [canonical, root] {
       let record = folder.appendingPathComponent("server.json")
       guard FileManager.default.fileExists(atPath: record.path) else { continue }
-      if try JSONDecoder().decode(Record.self, from: Data(contentsOf: record)).Pin == pin {
+      let enrollment = try Enrollment.load(in: folder)
+      if try enrollment.storedID(in: folder, legacyRoot: folder == root) == id {
         return folder
       }
     }
     throw NSFileProviderError(.notAuthenticated)
   }
 
-  static func credentialDirectory(_ pin: String, in root: URL) throws -> URL {
-    guard pin.count == 64, pin.allSatisfy(\.isHexDigit) else {
+  static func credentialDirectory(_ id: String, in root: URL) throws -> URL {
+    guard Enrollment.validID(id) else {
       throw CocoaError(.fileReadCorruptFile)
     }
-    return root.appendingPathComponent("Servers").appendingPathComponent(pin)
+    return root.appendingPathComponent("Servers").appendingPathComponent(id)
   }
 
   struct Server: Codable, Equatable {
-    let pin: String
+    let id: String
     let name: String
+    // Older catalogs use the pin as the location ID.
+    enum CodingKeys: String, CodingKey { case id = "pin", name }
   }
 
-  static func servers() throws -> [Server] {
-    let url = try container().appendingPathComponent("finder-servers.json")
+  static func servers(in root: URL? = nil) throws -> [Server] {
+    let url = try (root ?? container()).appendingPathComponent("finder-servers.json")
     do { return try JSONDecoder().decode([Server].self, from: Data(contentsOf: url)) } catch let
       error as CocoaError where error.code == .fileReadNoSuchFile
     { return [] }
@@ -97,7 +130,7 @@ enum FinderID {
   static func make(_ parts: String...) -> String {
     parts.map { Data($0.utf8).base64EncodedString() }.joined(separator: ".")
   }
-  static func workspace(_ pin: String, _ id: String) -> String { make("workspace", pin, id) }
+  static func workspace(_ serverID: String, _ id: String) -> String { make("workspace", serverID, id) }
   static func locationName(_ name: String) -> String {
     #if os(iOS)
     // These are virtual location names. Keep host:port addresses and leading
@@ -128,7 +161,7 @@ enum FinderID {
   }
   static func server(of identifier: String) -> String? {
     let parts = identifier.split(separator: ".", omittingEmptySubsequences: false)
-    guard parts.count >= 2, let pin = Data(base64Encoded: String(parts[1])) else { return nil }
-    return String(data: pin, encoding: .utf8)
+    guard parts.count >= 2, let id = Data(base64Encoded: String(parts[1])) else { return nil }
+    return String(data: id, encoding: .utf8)
   }
 }

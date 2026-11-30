@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -29,14 +30,18 @@ func main() {
 	}
 }
 
-func firstInvitation(root string, command *exec.Cmd) ([]byte, error) {
-	// On a new profile the first admin invocation and the server can otherwise
-	// compete for daemon.lock. Only a serving daemon publishes admin.sock.
+func fixtureBrokerDirectory(root string) string {
 	config := root
 	if runtime.GOOS == "darwin" {
 		config = filepath.Join(root, "Library", "Application Support")
 	}
-	socket := filepath.Join(config, "clistream", "server", "admin.sock")
+	return filepath.Join(config, "clistream", "server")
+}
+
+func firstInvitation(root string, command *exec.Cmd) ([]byte, error) {
+	// On a new profile the first admin invocation and the server can otherwise
+	// compete for daemon.lock. Only a serving daemon publishes admin.sock.
+	socket := filepath.Join(fixtureBrokerDirectory(root), "admin.sock")
 	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); {
 		info, err := os.Stat(socket)
 		if err == nil && info.Mode()&os.ModeSocket != 0 {
@@ -60,6 +65,33 @@ func firstInvitation(root string, command *exec.Cmd) ([]byte, error) {
 	_, lockErr := os.Stat(filepath.Join(filepath.Dir(socket), "daemon.lock"))
 	return nil, fmt.Errorf("broker did not publish its administration socket (created lock: %t, wrote diagnostics: %t)",
 		lockErr == nil, len(log) > 0)
+}
+
+// Sign a second endpoint for the same private test broker. A rejected variant
+// uses a signed ID that the broker did not issue.
+func hostnameInvitation(root string, link []byte, rejected bool) (string, error) {
+	invite, err := identity.ParseInvitation(string(bytes.TrimSpace(link)))
+	if err != nil {
+		return "", err
+	}
+	_, port, err := net.SplitHostPort(invite.Address)
+	if err != nil {
+		return "", err
+	}
+	id, err := hex.DecodeString(invite.ID)
+	if err != nil {
+		return "", err
+	}
+	if rejected {
+		if _, err := rand.Read(id); err != nil {
+			return "", err
+		}
+	}
+	key, err := identity.Key(fixtureBrokerDirectory(root))
+	if err != nil {
+		return "", err
+	}
+	return identity.SignInvitation(key.PrivateKey.(ed25519.PrivateKey), net.JoinHostPort("localhost", port), id, invite.Expires)
 }
 
 // Reconcile the test fixture through the public CLI. A supervisor may still
@@ -355,6 +387,15 @@ while IFS= read -r line; do echo "out:$line"; echo "err:$line" >&2; done
 			http.Error(w, "fixture unavailable", 503)
 			return
 		}
+		if r.URL.Path == path+"QR-HOSTNAME" || r.URL.Path == path+"QR-HOSTNAME-REJECT" {
+			alias, err := hostnameInvitation(root, data, r.URL.Path == path+"QR-HOSTNAME-REJECT")
+			if err != nil {
+				http.Error(w, "fixture unavailable", 503)
+				return
+			}
+			fmt.Fprint(w, alias)
+			return
+		}
 		if r.URL.Path == path+"open-repair-invitation" {
 			id := os.Getenv("SIMULATOR_ID")
 			// Deliver as an external link to the live scene. XCUIApplication's
@@ -423,7 +464,7 @@ while IFS= read -r line; do echo "out:$line"; echo "err:$line" >&2; done
 		mux.HandleFunc(path+"pasteboard/", prepareInput)
 		mux.HandleFunc(path+"scan-sample/", prepareInput)
 	}
-	for _, op := range []string{"QR", "PIPE", "PORTS", "PTY", "FLUSH", "DRIVERS"} {
+	for _, op := range []string{"QR", "QR-HOSTNAME", "QR-HOSTNAME-REJECT", "PIPE", "PORTS", "PTY", "FLUSH", "DRIVERS"} {
 		mux.HandleFunc(path+op, issue)
 	}
 	mux.HandleFunc(path+"FLUSHED", func(w http.ResponseWriter, r *http.Request) {

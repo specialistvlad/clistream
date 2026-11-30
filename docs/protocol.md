@@ -12,6 +12,8 @@ The client sends the complete signed link as the `pair` token over the pinned co
 
 Every enrolled key can publish and control sessions, including keys enrolled with a client or supervisor role before the upgrade. Revocation disconnects active connections and removes the enrollment. Updated clients can also redeem signed v1 role-specific links and original unsigned fragment links on older daemons. For a fragment link, the client sends the opaque token over the pinned connection. Those servers retain their original role and single-use checks.
 
+The Apple clients use the verified payload's host and port as the paired address. Distinct advertised endpoints can share a server key and remain separate local enrollments. Every connection uses the pin saved for that enrollment.
+
 The broker terminates both TLS connections and can read relayed data. Enrolled clients share all sessions on this daemon. Use separate daemons for separate trust domains. Invitation possession authorizes enrollment and the custom URL scheme requires trust in the app handling the link.
 
 ## Records

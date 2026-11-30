@@ -146,6 +146,27 @@ final class NativeSessionTests: XCTestCase {
       }
       showServerList(for: id)
     #endif
+    #if os(macOS)
+      let firstAddress = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_ENDPOINT"])
+      let secondAddress = try await fixtureResponse("SECOND-ADDRESS")
+      let firstServer = app.descendants(matching: .any)["Server " + firstAddress].firstMatch
+      let secondServer = app.descendants(matching: .any)["Server " + secondAddress].firstMatch
+      let secondCLI = app.descendants(matching: .any)["session-" + id].firstMatch
+      XCTAssertTrue(secondCLI.waitForExistence(timeout: 15))
+      XCTAssertTrue(firstServer.waitForExistence(timeout: 8))
+      XCTAssertTrue(secondServer.waitForExistence(timeout: 8))
+      func assertSidebarRowsDoNotOverlap() {
+        XCTAssertLessThanOrEqual(secondServer.frame.maxY, secondCLI.frame.minY)
+        XCTAssertLessThanOrEqual(secondCLI.frame.maxY, firstServer.frame.minY)
+      }
+      assertSidebarRowsDoNotOverlap()
+      let window = app.windows.firstMatch
+      let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+        .withOffset(CGVector(dx: -5, dy: -5))
+      corner.click(forDuration: 0.1, thenDragTo: corner.withOffset(CGVector(dx: -85, dy: -145)))
+      secondCLI.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).scroll(byDeltaX: 0, deltaY: -32)
+      assertSidebarRowsDoNotOverlap()
+    #endif
     captureCurrent("multiple-servers", app)
     activate(app.descendants(matching: .any)["session-" + id].firstMatch)
     activate(field)
@@ -562,6 +583,8 @@ final class NativeSessionTests: XCTestCase {
       XCTAssertEqual(XCTWaiter.wait(for: [measured], timeout: 15), .completed)
       let id = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_PIPE_ID"])
       let row = app.descendants(matching: .any)["session-" + id].firstMatch
+      let endpoint = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_ENDPOINT"])
+      let server = app.descendants(matching: .any)["Server " + endpoint].firstMatch
       let field = app.descendants(matching: .any)["session-terminal"].firstMatch
       activate(field)
       field.typeText("layout draft\n")
@@ -581,14 +604,11 @@ final class NativeSessionTests: XCTestCase {
       }
       for layout in ["List", "Tree"] {
         try choose(layout)
-        for (group, screenshot) in [("Host", "group-by-host"), ("CLI Name", "group-by-cli"), ("Server", "servers-list")] {
-          try choose(group)
-          XCTAssertTrue(row.waitForExistence(timeout: 10))
-          expectOutput("out:layout draft", in: app)
-          if layout == "List" {
-            captureCurrent(screenshot, app)
-          }
-        }
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(server.exists)
+        XCTAssertLessThanOrEqual(server.frame.maxY, row.frame.minY)
+        expectOutput("out:layout draft", in: app)
+        if layout == "List" { captureCurrent("servers-list", app) }
       }
       app.typeText("focus-check\n")
       expectOutput("out:focus-check", in: app)

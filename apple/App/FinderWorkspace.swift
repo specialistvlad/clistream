@@ -30,9 +30,9 @@ import OSLog
       for source in previous {
         let metadata = source.appendingPathComponent("server.json")
         guard fm.fileExists(atPath: metadata.path) else { continue }
-        struct Saved: Decodable { let Pin: String }
-        let pin = try JSONDecoder().decode(Saved.self, from: Data(contentsOf: metadata)).Pin
-        let destination = try FinderStorage.credentialDirectory(pin, in: root)
+        let saved = try FinderStorage.Enrollment.load(in: source)
+        let id = try saved.storedID(in: source, legacyRoot: source == legacy)
+        let destination = try FinderStorage.credentialDirectory(id, in: root)
         try fm.createDirectory(
           at: destination.deletingLastPathComponent(), withIntermediateDirectories: true,
           attributes: [.posixPermissions: 0o700])
@@ -88,8 +88,8 @@ import OSLog
   static func update(
     servers: [ServerProfile], sessions: [WorkspaceSession], errors: [String: String]
   ) throws {
-    let entries = servers.map { FinderStorage.Server(pin: $0.id, name: $0.name) }.sorted {
-      $0.pin < $1.pin
+    let entries = servers.map { FinderStorage.Server(id: $0.id, name: $0.name) }.sorted {
+      $0.id < $1.id
     }
     let previous = try FinderStorage.servers()
     if previous != entries {
@@ -98,7 +98,7 @@ import OSLog
     }
     let workspaces = sessions.filter { $0.item.workspace == true }
     let signature =
-      (entries.map { FinderID.make($0.pin, $0.name, errors[$0.pin] ?? "") }
+      (entries.map { FinderID.make($0.id, $0.name, errors[$0.id] ?? "") }
       + workspaces.map { FinderID.make($0.id, $0.item.Host, $0.item.Name) }).sorted()
     guard lastSignature != signature else { return }
     lastSignature = signature
@@ -157,15 +157,15 @@ import OSLog
   }
 
   static func filesPath(_ row: WorkspaceSession, in workspace: Workspace) -> String {
-    let pin = row.server.id
-    let rows = workspace.sessions.filter { $0.server.id == pin && $0.item.workspace == true }
+    let serverID = row.server.id
+    let rows = workspace.sessions.filter { $0.server.id == serverID && $0.item.workspace == true }
     let servers = FinderID.displayNames(workspace.profiles.map { (FinderID.make("server", $0.id), FinderID.locationName($0.name)) })
-    let hosts = FinderID.displayNames(Set(rows.map { $0.item.Host }).map { (FinderID.make("host", pin, $0), FinderID.locationName($0)) })
+    let hosts = FinderID.displayNames(Set(rows.map { $0.item.Host }).map { (FinderID.make("host", serverID, $0), FinderID.locationName($0)) })
     let programs = FinderID.displayNames(rows.filter { $0.item.Host == row.item.Host }
-      .map { (FinderID.workspace(pin, $0.item.id), FinderID.locationName($0.item.Name)) })
-    return ["Browse", "CLIStream", servers[FinderID.make("server", pin)] ?? row.server.name,
-            hosts[FinderID.make("host", pin, row.item.Host)] ?? row.item.Host,
-            programs[FinderID.workspace(pin, row.item.id)] ?? row.item.Name].joined(separator: " → ")
+      .map { (FinderID.workspace(serverID, $0.item.id), FinderID.locationName($0.item.Name)) })
+    return ["Browse", "CLIStream", servers[FinderID.make("server", serverID)] ?? row.server.name,
+            hosts[FinderID.make("host", serverID, row.item.Host)] ?? row.item.Host,
+            programs[FinderID.workspace(serverID, row.item.id)] ?? row.item.Name].joined(separator: " → ")
   }
   #else
   static func show(serverID: String, workspaceID: String) async throws {

@@ -13,7 +13,7 @@ The first implementation of this design has shipped. The owner then revised it, 
 1. **Run controls act at once.** Restart stops the run and starts it again with the same arguments. Start launches a stopped program with its last arguments. Stop ends the run with no alert. Their labels lose the ellipsis in the toolbar, menus and the stopped strip.
 2. **Edit Arguments…** (`pencil`) opens the command sheet, now titled `Edit Arguments for “NAME”`. Confirming restarts a running program or starts a stopped one. It follows Stop in the toolbar group, sits beside Start on a stopped run, and appears in the CLI context menu and in Session as ⌘<.
 3. **One command set.** The CLI context menu and the Session menu list the toolbar's commands in toolbar order with its symbols. Show Ports moves from View to Session, keeping ⌥⌘I.
-4. **Sidebar toolbar.** Add Server and Layout and grouping move into the sidebar's toolbar area, before the sidebar toggle.
+4. **Sidebar toolbar.** Add Server and Layout move into the sidebar's toolbar area, before the sidebar toggle. The paired-address revision uses one server row per signed address and places the CLI rows directly below it in Tree and List.
 5. **GitHub link.** A **CLIStream on GitHub** circle before Search opens `https://github.com/specialistvlad/clistream`.
 6. **Open port.** The Ports inspector adds **Open** beside Copy for enabled TCP forwards.
 7. **Visible invitation.** The Pair sheet shows the invitation link in SF Mono.

@@ -3,6 +3,53 @@ import AppKit
 import XCTest
 
 extension NativeSessionTests {
+  @MainActor func testPairedHostnameAndIPStaySeparate() async throws {
+    let app = try await openPipe()
+    let env = ProcessInfo.processInfo.environment
+    let address = try XCTUnwrap(env["CLISTREAM_ENDPOINT"])
+    let port = try XCTUnwrap(address.split(separator: ":").last)
+    let hostname = "localhost:" + port
+    let session = try XCTUnwrap(env["CLISTREAM_PIPE_ID"])
+    let window = app.windows.firstMatch
+    let servers = window.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "server-"))
+    let ip = servers.matching(NSPredicate(format: "label == %@", "Server " + address))
+    let alias = servers.matching(NSPredicate(format: "label == %@", "Server " + hostname))
+    let clis = window.descendants(matching: .any).matching(identifier: "session-" + session)
+
+    for _ in 0..<2 {
+      let link = try await fixtureResponse("QR-HOSTNAME")
+      app.open(try XCTUnwrap(URL(string: link)))
+      confirmPairing(pairingButton(in: app), in: app)
+      XCTAssertTrue(alias.firstMatch.waitForExistence(timeout: 12))
+      XCTAssertEqual(alias.count, 1)
+      XCTAssertEqual(ip.count, 1)
+    }
+
+    let rejected = try await fixtureResponse("QR-HOSTNAME-REJECT")
+    app.open(try XCTUnwrap(URL(string: rejected)))
+    let pair = pairingButton(in: app)
+    XCTAssertTrue(pair.waitForExistence(timeout: 12))
+    pair.click()
+    XCTAssertTrue(app.descendants(matching: .any)["pairing-submission-error"].firstMatch.waitForExistence(timeout: 15))
+    app.buttons["Cancel"].firstMatch.click()
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(alias.firstMatch.waitForExistence(timeout: 12))
+    XCTAssertTrue(ip.firstMatch.waitForExistence(timeout: 12))
+    let discovered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in clis.count == 2 }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [discovered], timeout: 15), .completed)
+
+    alias.firstMatch.rightClick()
+    try clickMacMenuItem("Remove Server…", in: app)
+    app.buttons["Remove"].firstMatch.click()
+    XCTAssertTrue(alias.firstMatch.waitForNonExistence(timeout: 10))
+    let remaining = clis.firstMatch
+    XCTAssertTrue(remaining.waitForExistence(timeout: 10))
+    XCTAssertEqual(clis.count, 1)
+    remaining.click()
+    expectOutput("preview-ready", in: app)
+  }
+
   @MainActor func testDesktopSearchAndCommands() async throws {
     let app = try await openPipe()
     let env = ProcessInfo.processInfo.environment

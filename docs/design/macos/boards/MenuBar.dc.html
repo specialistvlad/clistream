@@ -90,12 +90,9 @@ class Component extends DCLogic {
       menu('View', 250, [
         it('Hide Sidebar', '⌃ ⌘ S'), sep,
         it('as Tree', '⌘ 1', { check: true, checked: true }), it('as List', '⌘ 2', { check: true }),
-        it('Group By', '', { sub: true, hl: true }), sep,
+        sep,
         it('Enter Full Screen', 'fn F')
       ]),
-      { title: 'Group By', left: '886px', top: '119px', width: '160px', items: [
-        it('Server', '', { check: true, checked: true }), it('Host', '', { check: true }), it('CLI Name', '', { check: true })
-      ] },
       menu('Session', 250, [
         it('Open in New Tab'), it('Open in New Window'), sep,
         it('Restart', '⌘ R', { icon: 'sf-arrow-counterclockwise', w: 12, h: 14 }), it('Stop', '⌘ .', { icon: 'sf-stop', w: 12, h: 11 }),

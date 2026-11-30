@@ -14,7 +14,7 @@
 | Keep a shared PTY at a fixed size, resize it on demand, or let one chosen view set its size automatically. | All interactive clients. Apple viewers can fit or zoom their own view. |
 | Start, stop, or restart a managed program, edit its executable and arguments, and read its retained output after exit. | All clients |
 | Forward a named TCP or UDP service to a local port on the viewing device. | All clients |
-| Pair and rename servers, see connection latency, and browse programs in a tree or list grouped by server, host, or CLI name. | Native Mac, iPhone, and iPad apps |
+| Pair and rename servers, see connection latency, and browse programs in a tree or list. Mac groups programs by their paired address. iPhone and iPad also offer grouping by host or CLI name. | Native Mac, iPhone, and iPad apps |
 | Scan or paste a daemon invitation, check its address and fingerprint, and pair. Search CLI names or swipe a managed CLI to restart or stop it. | iPhone, iPad, and both Duo displays |
 | Search CLI names, activate a terminal in one click, and open sessions in native tabs or separate windows. | Mac app |
 | Use touch terminal keys, select and paste text, and keep a session across size or fold changes. | iPhone, iPad, and iPhone Duo apps |
