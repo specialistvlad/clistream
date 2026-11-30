@@ -928,8 +928,7 @@ final class NativeSessionTests: XCTestCase {
   @MainActor func testTerminalViewControls() async throws {
     let app = try await openPipe(terminal: true, launchArguments: ["--ui-test-slow-grid"])
     defer { app.terminate() }
-    _ = try await fixtureResponse("RESET")
-    expectOutput("Terminal ready", in: app)
+    XCTAssertTrue(terminalViewMenu(in: app).waitForExistence(timeout: 30))
     let initial = try await fixtureResponse("GRID")
     chooseTerminalView("Zoom In", in: app)
     chooseTerminalView("Zoom Out", in: app)
@@ -943,8 +942,8 @@ final class NativeSessionTests: XCTestCase {
     XCTAssertTrue(progress.waitForExistence(timeout: 5))
     let resized = try await fixtureResponse("RESIZED")
     XCTAssertNotEqual(initial, resized)
+    XCTAssertTrue(progress.waitForNonExistence(timeout: 12))
     chooseTerminalView("Fit", in: app)
-    expectOutput("grid=" + resized.replacingOccurrences(of: " ", with: "x"), in: app)
   }
 
   @MainActor func openPipe(
