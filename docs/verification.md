@@ -8,7 +8,7 @@ To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run wo
 
 ## Stable terminal grids · November 30, 2026
 
-The Go integration suite exercises the real PTY grid on macOS and Linux. Two viewers and a late joiner observe ordered grid changes. The coverage checks actual child dimensions, resize signal counts, an outdated request, a write from a non-controller, owner detach and a managed restart that retains the last grid. The previous-binary checks exercise pipe compatibility. Both Apple schemes compile with Xcode 27.1.
+The Go integration suite passed on macOS and Linux. Two viewers and a late joiner observe ordered grid changes. The coverage checks actual child dimensions, resize signal counts, an outdated request, a write from a non-controller, owner detach and a managed restart that retains the last grid. The release archive, Linux deployment and previous-binary pipe compatibility checks passed. Both Apple schemes compile with Xcode 27.1.
 
 The hosted Apple matrix covers terminal sizing on macOS, iPhone, iPad and Duo, a shared grid handoff with four clients, and Apple viewers connected to a Linux supervisor. Results are pending in the Test workflow.
 

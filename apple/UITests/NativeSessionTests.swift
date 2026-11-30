@@ -1014,8 +1014,10 @@ final class NativeSessionTests: XCTestCase {
     @MainActor private func enterInvitation(
       _ link: String, in app: XCUIApplication, captureEmpty: Bool = false
     ) async throws {
-      app.typeKey("k", modifierFlags: .command)
-      let field = app.textFields.firstMatch
+      app.activate()
+      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
+      activate(app.buttons["workspace-add-server"].firstMatch)
+      let field = app.textFields["pairing-link"].firstMatch
       XCTAssertTrue(field.waitForExistence(timeout: 12))
       if captureEmpty { try await capture("add-server", app) }
       field.typeText(link)
