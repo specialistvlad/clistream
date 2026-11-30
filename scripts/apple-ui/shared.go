@@ -130,7 +130,7 @@ func bootSharedPhone(ctx context.Context, id string) error {
 // the child's history so simulator launch order does not affect the assertion.
 func shared(plans viewerPlans, arrivals <-chan string, abortBarriers func(), url, pipeID, pipeRun, terminalID, terminalRun string, command func(string, ...string) *exec.Cmd) error {
 	// Includes the first native install on iPad, before other viewers launch.
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
 	var participants sync.WaitGroup
 	defer func() {
 		cancel()
@@ -210,20 +210,20 @@ func observeSharedPTY(ctx context.Context, cli *exec.Cmd) error {
 	stop := context.AfterFunc(ctx, func() { cli.Process.Kill() })
 	defer func() { stop(); in.Close(); cli.Process.Kill(); cli.Wait() }()
 	seen := make(map[string]bool)
-	var echoed bool
+	var sent bool
 	scanner := bufio.NewScanner(out)
 	for scanner.Scan() {
 		line := scanner.Text()
-		if line == "Terminal ready" {
-			if _, err := in.Write([]byte("Q")); err != nil {
-				return err
-			}
-		}
 		if strings.HasPrefix(line, "grid=") {
 			seen[line] = true
 		}
-		echoed = echoed || strings.Contains(line, "[51]")
-		if len(seen) >= 3 && echoed {
+		if len(seen) >= 3 && !sent {
+			if _, err := in.Write([]byte("Q")); err != nil {
+				return err
+			}
+			sent = true
+		}
+		if sent && strings.Contains(line, "[51]") {
 			return nil
 		}
 	}

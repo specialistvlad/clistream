@@ -852,18 +852,26 @@ final class NativeSessionTests: XCTestCase {
     #endif
   }
 
+  @MainActor private func terminalViewMenu(in app: XCUIApplication) -> XCUIElement {
+    #if os(macOS)
+      app.descendants(matching: .any)["terminal-view-menu"].firstMatch
+    #else
+      app.buttons["terminal-view-menu"].firstMatch
+    #endif
+  }
+
   @MainActor private func chooseTerminalView(
     _ title: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
   ) {
+    let menu = terminalViewMenu(in: app)
     #if os(macOS)
-      activate(app.descendants(matching: .any)["terminal-view-menu"].firstMatch, file: file, line: line)
+      activate(menu, file: file, line: line)
       activate(app.menuItems[title].firstMatch, file: file, line: line)
     #else
       if app.keyboards.firstMatch.exists {
         touchTerminalKey("Hide Keyboard", in: app, file: file, line: line)
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10), file: file, line: line)
       }
-      let menu = app.buttons["terminal-view-menu"].firstMatch
       XCTAssertTrue(menu.wait(for: \.isHittable, toEqual: true, timeout: 12), file: file, line: line)
       activate(menu, file: file, line: line)
       activate(app.buttons[title].firstMatch, file: file, line: line)
@@ -886,7 +894,7 @@ final class NativeSessionTests: XCTestCase {
   @MainActor private func exerciseSharedGrid(in app: XCUIApplication, participant: String) async throws {
     let id = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_PTY_ID"])
     selectSharedSession(id, in: app)
-    expectOutput("Terminal ready", in: app)
+    XCTAssertTrue(terminalViewMenu(in: app).waitForExistence(timeout: 30))
     let ready = try await fixtureResponse("grid-ready/" + participant)
     XCTAssertEqual(ready, "ready")
     if participant == "phone" { chooseTerminalView("Zoom In", in: app) }

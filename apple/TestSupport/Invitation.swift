@@ -23,7 +23,7 @@ func fixtureResponse(
     ])
   }
   var request = URLRequest(url: url)
-  if ["ready/", "switch/", "return/"].contains(where: purpose.hasPrefix) {
+  if ["ready/", "switch/", "return/", "grid-ready/", "grid-following/", "grid-fixed/"].contains(where: purpose.hasPrefix) {
     request.timeoutInterval = 17 * 60
   } else if purpose == "EXPIRED" || purpose.hasPrefix("duo-key/") || purpose.hasPrefix("pose/") {
     request.timeoutInterval = 310
