@@ -187,6 +187,11 @@ final class SessionTests: XCTestCase {
       terminalViewAction("Use This View’s Size")
       let resizedGrid = try await fixtureResponse("RESIZED")
       XCTAssertNotEqual(firstGrid, resizedGrid)
+      // Measure the hit in a settled viewport. Focusing an unfocused
+      // terminal can bring up the software keyboard during the first tap.
+      if !app.keyboards.firstMatch.exists { try await selectKey("Show Keyboard", on: "inner") }
+      let gridWithKeyboard = try await fixtureResponse("GRID")
+      XCTAssertEqual(gridWithKeyboard, resizedGrid)
       let rotated = view.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
       try await verifyPointer { rotated.tap() }
       let reportedCell = try await fixtureResponse("POINTER-CELL").split(separator: " ").compactMap { Int($0) }
@@ -194,6 +199,10 @@ final class SessionTests: XCTestCase {
       XCTAssertEqual(reportedCell.count, 2)
       XCTAssertEqual(dimensions.count, 2)
       if reportedCell.count == 2 && dimensions.count == 2 {
+        let receipt = XCTAttachment(string: "Grid \(dimensions), pointer \(reportedCell), viewport \(view.frame.size)")
+        receipt.name = "terminal-pointer-cell"
+        receipt.lifetime = .deleteOnSuccess
+        add(receipt)
         XCTAssertLessThanOrEqual(abs(reportedCell[0] - (dimensions[0] / 2 + 1)), 1)
         XCTAssertLessThanOrEqual(abs(reportedCell[1] - (dimensions[1] * 4 / 10 + 1)), 1)
       }

@@ -369,6 +369,8 @@ private func visibleText(in view: TerminalView) -> String {
       view.returnByteSequence = connection.selected?.Mode == "pipe" ? [10] : [13]
       view.terminalDelegate = context.coordinator
       if connection.selected?.Mode == "pty" {
+        // SwiftUI already accounts for keyboards and safe areas in the host.
+        view.contentInsetAdjustmentBehavior = .never
         // SwiftTerm resets modes on a font change. Set the reference font
         // before installing the renderer and consuming any retained output.
         let reference = UIFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)

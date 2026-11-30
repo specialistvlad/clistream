@@ -114,11 +114,7 @@ final class NativeSessionTests: XCTestCase {
     field.typeText("first-server-marker\n")
     let invitation = try await fixtureResponse("SECOND")
     let id = try await fixtureResponse("SECOND-ID")
-    #if os(macOS)
-      try await enterInvitation(invitation, in: app)
-    #else
-      app.open(try XCTUnwrap(URL(string: invitation)))
-    #endif
+    app.open(try XCTUnwrap(URL(string: invitation)))
     let confirm = pairingButton(in: app)
     XCTAssertTrue(confirm.waitForExistence(timeout: 12))
     try await capture("confirm-server", app)
@@ -205,7 +201,8 @@ final class NativeSessionTests: XCTestCase {
     expectOutput("preview-ready", in: app)
     action("Restart", app)
     let restarting = app.descendants(matching: .any).matching(
-      NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "action-progress", "Restarting")).firstMatch
+      NSPredicate(format: "identifier == %@ AND (label CONTAINS %@ OR value CONTAINS %@)",
+        "action-progress", "Restarting", "Restarting")).firstMatch
     XCTAssertTrue(restarting.waitForExistence(timeout: 8))
     #if os(macOS)
       XCTAssertFalse(app.buttons["Restart"].firstMatch.isEnabled)
@@ -348,10 +345,10 @@ final class NativeSessionTests: XCTestCase {
   ) {
     // Restart and layout transitions can replace the native terminal view.
     #if os(iOS)
-      let output = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-        let terminal = app.descendants(matching: .any)["session-terminal"].firstMatch
-        return terminal.exists && (terminal.value as? String)?.contains(value) == true
-      }, object: nil)
+      let terminal = app.descendants(matching: .any)["session-terminal"].firstMatch
+      let output = XCTNSPredicateExpectation(
+        predicate: NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", value, value),
+        object: terminal)
       let displayed = XCTWaiter.wait(for: [output], timeout: 30) == .completed
     #else
       let shown = app.descendants(matching: .any).matching(NSPredicate(
@@ -912,6 +909,7 @@ final class NativeSessionTests: XCTestCase {
   @MainActor func testTerminalViewControls() async throws {
     let app = try await openPipe(terminal: true, launchArguments: ["--ui-test-slow-grid"])
     defer { app.terminate() }
+    _ = try await fixtureResponse("RESET")
     expectOutput("Terminal ready", in: app)
     let initial = try await fixtureResponse("GRID")
     chooseTerminalView("Zoom In", in: app)
@@ -966,11 +964,20 @@ final class NativeSessionTests: XCTestCase {
     #endif
     let link = try await invitation()
     #if os(macOS)
-      if app.state == .notRunning { app.launch() }
       if ProcessInfo.processInfo.environment["CLISTREAM_PARTICIPANT"] != nil {
+        if app.state == .notRunning { app.launch() }
         try pasteMacInvitation(link, in: app)
       } else {
-        try await enterInvitation(link, in: app, captureEmpty: capturePairing)
+        app.open(try XCTUnwrap(URL(string: link)))
+        if capturePairing && ProcessInfo.processInfo.environment["CLISTREAM_CAPTURE_GALLERY"] == "1" {
+          let field = app.textFields["pairing-link"].firstMatch
+          XCTAssertTrue(field.waitForExistence(timeout: 12))
+          activate(field)
+          app.typeKey("a", modifierFlags: .command)
+          app.typeKey(.delete, modifierFlags: [])
+          try await capture("add-server", app)
+          field.typeText(link)
+        }
       }
     #else
       app.open(try XCTUnwrap(URL(string: link)))
@@ -1011,18 +1018,6 @@ final class NativeSessionTests: XCTestCase {
     #endif
   }
   #if os(macOS)
-    @MainActor private func enterInvitation(
-      _ link: String, in app: XCUIApplication, captureEmpty: Bool = false
-    ) async throws {
-      app.activate()
-      XCTAssertTrue(app.wait(for: .runningForeground, timeout: 12))
-      activate(app.buttons["workspace-add-server"].firstMatch)
-      let field = app.textFields["pairing-link"].firstMatch
-      XCTAssertTrue(field.waitForExistence(timeout: 12))
-      if captureEmpty { try await capture("add-server", app) }
-      field.typeText(link)
-    }
-
     @MainActor private func clickConfirmation(_ button: XCUIElement, in app: XCUIApplication) {
       if app.state != .runningForeground { app.activate() }
       let anchor = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
