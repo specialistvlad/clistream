@@ -14,6 +14,8 @@ The hosted Mac cases passed hostname and IP pairing, renewal, rejection, relaunc
 
 The shared rerun completed pairing, shared grid changes and switching the Mac to the second server. The iPad timed out looking for the phone's echo. The harness now waits for the phone to verify its echo before the other devices look for it. Shared verification is pending. [Shared rerun](https://github.com/specialistvlad/clistream/actions/runs/46537987761)
 
+The focused Duo suite passed enrollment migration, grouping and removal, and independent input on two servers. The iPad Pro run passed the migration test before its UI runner crashed during preparation. The workflow can select an iPad mini or iPad when the requested runtime lacks the iPad Pro. [Duo results](https://github.com/specialistvlad/clistream/actions/runs/46541472931) · [iPad Pro run](https://github.com/specialistvlad/clistream/actions/runs/46542669537)
+
 ## Stable terminal grids · November 30, 2026
 
 The Go integration suite passed on macOS and Linux. Two viewers and a late joiner observe ordered grid changes. The coverage checks actual child dimensions, resize signal counts, an outdated request, a write from a non-controller, owner detach and a managed restart that retains the last grid. The release archive, Linux deployment and previous-binary pipe compatibility checks passed. Both Apple schemes compile with Xcode 27.1.
