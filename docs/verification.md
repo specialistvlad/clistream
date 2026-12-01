@@ -10,11 +10,13 @@ To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run wo
 
 Both Apple schemes compiled with `build-for-testing`. The Go tests and end-to-end suite passed locally on macOS and on hosted Linux and macOS. A headless storage check resolved both legacy and new Finder enrollment directories.
 
-The hosted Mac cases passed hostname and IP pairing, renewal, rejection, relaunch, removal, row spacing, independent input and Tree and List. Finder and terminal controls also passed against a Linux supervisor. [Focused Mac results](https://github.com/specialistvlad/clistream/actions/runs/46538528356) · [Initial hosted matrix](https://github.com/specialistvlad/clistream/actions/runs/46535035178)
+The hosted Mac cases passed hostname and IP pairing, renewal, rejection, relaunch, removal, row spacing, independent input and Tree and List. Finder and terminal controls also passed against a Linux supervisor. The command editor and native tabs passed in the follow-up run. [Focused Mac results](https://github.com/specialistvlad/clistream/actions/runs/46538528356) · [Mac follow-up](https://github.com/specialistvlad/clistream/actions/runs/46548421292) · [Hosted gallery](https://github.com/specialistvlad/clistream/actions/runs/46542552507/artifacts/15438768673)
 
 The shared suite passed with Mac, iPhone, iPad and the Go CLI. It exercised pairing, shared grid changes, independent input and returning to the first server. The harness waits for the phone to verify its echo before the other devices look for it. [Shared results](https://github.com/specialistvlad/clistream/actions/runs/46542551346)
 
-The focused iPhone and Duo suites passed enrollment migration, grouping and removal, and independent input on two servers. The iPad Pro run passed the migration test before its UI runner crashed during preparation. The workflow can select an iPad mini or iPad when the requested runtime lacks the iPad Pro. [iPhone results](https://github.com/specialistvlad/clistream/actions/runs/46541936930) · [Duo results](https://github.com/specialistvlad/clistream/actions/runs/46541472931) · [iPad Pro run](https://github.com/specialistvlad/clistream/actions/runs/46542669537)
+The focused iPhone, iPad and Duo suites passed enrollment migration, grouping and removal, and independent input on two servers. The first iPad Pro run passed migration before its UI runner crashed during preparation. The iOS 27.0 rerun used an iPad Pro and passed the pairing cases. The iPad Files round trip failed against both Mac and Linux supervisors. The Linux-backed iPad terminal controls check also failed. [iPhone results](https://github.com/specialistvlad/clistream/actions/runs/46541936930) · [Duo results](https://github.com/specialistvlad/clistream/actions/runs/46541472931) · [iPad results](https://github.com/specialistvlad/clistream/actions/runs/46547450804)
+
+The broader matrix reported failures in mobile Files, lifecycle, keyboard and other UI cases. [Hosted matrix](https://github.com/specialistvlad/clistream/actions/runs/46542552507)
 
 ## Stable terminal grids · November 30, 2026
 
