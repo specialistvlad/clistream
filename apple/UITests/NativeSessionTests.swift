@@ -999,12 +999,14 @@ final class NativeSessionTests: XCTestCase {
     #endif
     let link = try await invitation()
     #if os(macOS)
-      if ProcessInfo.processInfo.environment["CLISTREAM_PARTICIPANT"] != nil {
+      if !capturePairing {
+        // Use the File menu to resume from a known window. The tab/gallery
+        // case and the two-server case also exercise external URL delivery.
         if app.state == .notRunning { app.launch() }
         try pasteMacInvitation(link, in: app)
       } else {
         app.open(try XCTUnwrap(URL(string: link)))
-        if capturePairing && ProcessInfo.processInfo.environment["CLISTREAM_CAPTURE_GALLERY"] == "1" {
+        if ProcessInfo.processInfo.environment["CLISTREAM_CAPTURE_GALLERY"] == "1" {
           let field = app.textFields["pairing-link"].firstMatch
           XCTAssertTrue(field.waitForExistence(timeout: 12))
           activate(field)

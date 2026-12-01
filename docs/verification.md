@@ -12,9 +12,9 @@ Both Apple schemes compiled with `build-for-testing`. The Go tests and end-to-en
 
 The hosted Mac cases passed hostname and IP pairing, renewal, rejection, relaunch, removal, row spacing, independent input and Tree and List. Finder and terminal controls also passed against a Linux supervisor. [Focused Mac results](https://github.com/specialistvlad/clistream/actions/runs/46538528356) · [Initial hosted matrix](https://github.com/specialistvlad/clistream/actions/runs/46535035178)
 
-The shared rerun completed pairing, shared grid changes and switching the Mac to the second server. The iPad timed out looking for the phone's echo. The harness now waits for the phone to verify its echo before the other devices look for it. Shared verification is pending. [Shared rerun](https://github.com/specialistvlad/clistream/actions/runs/46537987761)
+The shared suite passed with Mac, iPhone, iPad and the Go CLI. It exercised pairing, shared grid changes, independent input and returning to the first server. The harness waits for the phone to verify its echo before the other devices look for it. [Shared results](https://github.com/specialistvlad/clistream/actions/runs/46542551346)
 
-The focused Duo suite passed enrollment migration, grouping and removal, and independent input on two servers. The iPad Pro run passed the migration test before its UI runner crashed during preparation. The workflow can select an iPad mini or iPad when the requested runtime lacks the iPad Pro. [Duo results](https://github.com/specialistvlad/clistream/actions/runs/46541472931) · [iPad Pro run](https://github.com/specialistvlad/clistream/actions/runs/46542669537)
+The focused iPhone and Duo suites passed enrollment migration, grouping and removal, and independent input on two servers. The iPad Pro run passed the migration test before its UI runner crashed during preparation. The workflow can select an iPad mini or iPad when the requested runtime lacks the iPad Pro. [iPhone results](https://github.com/specialistvlad/clistream/actions/runs/46541936930) · [Duo results](https://github.com/specialistvlad/clistream/actions/runs/46541472931) · [iPad Pro run](https://github.com/specialistvlad/clistream/actions/runs/46542669537)
 
 ## Stable terminal grids · November 30, 2026
 
