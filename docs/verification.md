@@ -8,9 +8,11 @@ To run one Apple UI suite on an isolated Mac, open **Actions → Test → Run wo
 
 ## Paired addresses
 
-Both Apple schemes compiled with `build-for-testing`. The Go tests and end-to-end suite passed locally on macOS and on hosted Linux. A headless storage check resolved both legacy and new Finder enrollment directories.
+Both Apple schemes compiled with `build-for-testing`. The Go tests and end-to-end suite passed locally on macOS and on hosted Linux and macOS. A headless storage check resolved both legacy and new Finder enrollment directories.
 
-The first hosted Mac run passed the two-server input and row geometry case, Tree and List, search and the Finder round trip. Its repeated-pairing test missed the second confirmation sheet and left a hostname entry that affected the following removal test. The regression now uses File → Paste Invitation and cleans up its entry during teardown. The first shared run stopped when the iPad test did not see initial terminal output. The focused Mac and shared reruns remain pending. [Initial hosted matrix](https://github.com/specialistvlad/clistream/actions/runs/46535035178)
+The hosted Mac cases passed hostname and IP pairing, renewal, rejection, relaunch, removal, row spacing, independent input and Tree and List. Finder and terminal controls also passed against a Linux supervisor. [Focused Mac results](https://github.com/specialistvlad/clistream/actions/runs/46538528356) · [Initial hosted matrix](https://github.com/specialistvlad/clistream/actions/runs/46535035178)
+
+The shared rerun completed pairing, shared grid changes and switching the Mac to the second server. The iPad timed out looking for the phone's echo. The harness now waits for the phone to verify its echo before the other devices look for it. Shared verification is pending. [Shared rerun](https://github.com/specialistvlad/clistream/actions/runs/46537987761)
 
 ## Stable terminal grids · November 30, 2026
 

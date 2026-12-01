@@ -849,27 +849,21 @@ final class NativeSessionTests: XCTestCase {
     #endif
     _ = try await fixtureResponse("switch/" + participant)
     if participant == "phone" {
+      #if os(iOS)
+        openTerminalKeys(in: app)
+      #endif
       activate(input)
       input.typeText("independent-phone\n")
+      expectOutput("out:independent-phone", in: app)
     }
-    #if !os(macOS)
-      let marker = app.descendants(matching: .any).matching(
-        NSPredicate(
-          format: "identifier == %@ AND value CONTAINS %@", "session-terminal", "out:independent-phone")
-      ).firstMatch
-      XCTAssertTrue(marker.waitForExistence(timeout: 20))
-    #endif
+    // Start each observer's output check after the writing device has seen its
+    // echo. Independent simulator runners can take different times to type it.
     _ = try await fixtureResponse("return/" + participant)
     #if os(macOS)
       let pipe = try XCTUnwrap(ProcessInfo.processInfo.environment["CLISTREAM_PIPE_ID"])
       activate(app.descendants(matching: .any)["session-" + pipe].firstMatch)
-      XCTAssertTrue(app.descendants(matching: .any)["session-terminal"].firstMatch.waitForExistence(timeout: 12))
-      XCTAssertTrue(
-        app.descendants(matching: .any).matching(
-          NSPredicate(
-            format: "identifier == %@ AND value CONTAINS %@", "session-terminal", "out:independent-phone")
-        ).firstMatch.waitForExistence(timeout: 12))
     #endif
+    expectOutput("out:independent-phone", in: app)
   }
 
   @MainActor private func terminalViewMenu(in app: XCUIApplication) -> XCUIElement {
